@@ -93,6 +93,7 @@ This repository also includes the `pn532` and `pn532_spi` components which are j
   - **serial_number** (Optional, string): Serial number for the bridge accessory
   - **fw_rev** (Optional, string): Firmware revision for the bridge accessory
 - **setup_code** (Optional, string): The HomeKit setup code in the format `XXX-XX-XXX` - **Default:** `159-35-728`
+  **Change it.** The default is public, and anyone on your network can pair an unpaired device with it. The build fails on codes HomeKit does not allow (`123-45-678`, `876-54-321`, all digits equal) and warns when the default is used.
 - **setup_id** (Optional, string): The Setup ID that can be used to generate a pairing QR Code - **Default:** `ES32`
 
 Configuration Example:
@@ -106,7 +107,7 @@ homekit_base:
     model: "IMPERIUM"
     serial_number: "16161616"
     fw_rev: "0.16.2"
-  setup_code: '159-35-728'
+  setup_code: '482-19-736'   # example; pick your own
   setup_id: "ES32"
 ```
 
