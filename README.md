@@ -281,7 +281,7 @@ homekit:
       nfc_id: nfc_spi_module
 ```
 
-PN7161 (pins as on carrier board rev E; complete configurations are in `examples/`):
+PN7161 (pins as on [carrier board rev E](https://github.com/geirin/homekey-xiao-pn7161/tree/main/hardware/rev-E); complete configurations are in `examples/`):
 
 ```yaml
 spi:
