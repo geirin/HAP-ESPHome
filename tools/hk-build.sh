@@ -16,16 +16,21 @@
 # --usb writes firmware.factory.bin at 0x0 (bootloader, partition table, app). NVS is not
 # touched, so the HomeKit pairing survives; --erase wipes it.
 #
-# secrets.yaml lives on linuxbuilder only (examples/secrets.yaml) and is never copied.
+# secrets.yaml lives on the build host only (examples/secrets.yaml) and is never copied.
 set -euo pipefail
 
 # --- settings ------------------------------------------------------------------------------
+# Defaults. Put your own values in tools/hk-build.local (same variable names); that file is
+# ignored by git, so host names and addresses stay out of the repository.
 BUILDER="user@buildhost"
-REMOTE_DIR="hap-esphome-pn7161"                       # relative to the home dir on linuxbuilder
+REMOTE_DIR="hap-esphome"                              # relative to the home dir on the build host
 REMOTE_VENV="~/esphome-venv"                          # venv with esphome==2026.12.2
-LOCAL_DIR="$HOME/Desktop/homekey-esp32/hap-esphome-pn7161"
+LOCAL_DIR="$(cd "$(dirname "$0")/.." && pwd)"         # this repository
 LOCAL_OUT="$HOME/homekey-build"                       # where firmware.factory.bin is copied
 BAUD=460800
+LOCAL_SETTINGS="$(dirname "$0")/hk-build.local"
+# shellcheck source=/dev/null
+[[ -f "$LOCAL_SETTINGS" ]] && source "$LOCAL_SETTINGS"
 # -------------------------------------------------------------------------------------------
 
 mode=build

@@ -9,3 +9,4 @@ examples/.esphome/
 tests/.esphome/
 __pycache__/
 *.log
+tools/hk-build.local
