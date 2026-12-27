@@ -4,6 +4,25 @@
 
 HomeKit support for ESPHome-based ESP32 devices
 
+> [!NOTE]
+> **This is a fork of [rednblkx/HAP-ESPHome](https://github.com/rednblkx/HAP-ESPHome) (branch `pn7161`).**
+> It adds HomeKey on the NXP **PN7161** NFC controller and a set of fixes. See [PN7161.md](PN7161.md) for details.
+>
+> - **PN7161 support** (SPI or I2C, through ESPHome's `pn7160_spi` / `pn7160_i2c`): Express mode (ECP), APDU exchange with iPhone and Apple Watch, one transaction per tap, automatic recovery of the NFC controller
+> - **Safer lock handling:** Apple Home only shows a state the lock has confirmed; requests from Apple Home run in the ESPHome main loop
+> - **HomeKey fixes:** Express mode works right after pairing, removing a person from the home removes their key, the reader's private key is never logged
+> - **Diagnostics** as Home Assistant entities: keys, controllers, taps, NFC status
+> - **Builds with ESPHome 2026.12** (ESP-IDF pinned to 5.5.6); deprecated ESPHome APIs replaced without changing HomeKit accessory IDs
+> - **Examples** for an ESP32-C3 / ESP32-C6 door reader that operates a Home Assistant lock through an automation, so the device needs no permission to perform Home Assistant actions: [examples/](examples/), [home-assistant/](home-assistant/)
+>
+> **Status:** HomeKit pairing, lock control and the failure cases are tested on hardware; the NFC part (HomeKey taps on the PN7161) is still to be tested.
+>
+> ```yaml
+> external_components:
+>   source: github://geirin/HAP-ESPHome@pn7161
+>   refresh: 1d
+> ```
+
 ## 1. Introduction
 
 This project aims to bring HomeKit support to ESP32 devices flashed with an ESPHome configuration that will enable you to directly control the device from the Apple Home app without anything else inbetween.
