@@ -1,6 +1,6 @@
 <img src="https://github.com/user-attachments/assets/9939edca-202c-4794-aff1-b6f3d7962eb0" width="128" height="128">
 
-# HAP-ESPHome [![CI](https://github.com/rednblkx/HAP-ESPHome/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/rednblkx/HAP-ESPHome/actions/workflows/main.yml) [![C# Discord](https://badgen.net/discord/members/VWpZ5YyUcm?icon=discord)](https://discord.com/invite/VWpZ5YyUcm)
+# HAP-ESPHome
 
 HomeKit support for ESPHome-based ESP32 devices
 
@@ -27,12 +27,12 @@ HomeKit support for ESPHome-based ESP32 devices
 
 This project aims to bring HomeKit support to ESP32 devices flashed with an ESPHome configuration that will enable you to directly control the device from the Apple Home app without anything else inbetween.
 
-Components can be imported like any other external compoents as follows:
+Components can be imported like any other external components as follows:
 
 ```yaml
 external_components:
-  source: github://rednblkx/HAP-ESPHome@main
-  refresh: 0s
+  source: github://geirin/HAP-ESPHome@pn7161
+  refresh: 1d
 ```
 
 See [Components](#3-components) for documentation.
@@ -49,34 +49,41 @@ See [Components](#3-components) for documentation.
 | Switch | On/Off                                                                |                                                                                                                                                     |
 | Sensor | Temperature, Humidity, Illuminance, Air Quality, CO2, CO, PM10, PM2.5 | `device_class` property has to be declared with the sensor type as per HASS [docs](https://www.home-assistant.io/integrations/sensor/#device-class) |
 | Fan    | On/Off                                                                |                                                                                                                                                     |
+| Climate | Heating/cooling mode, Current/Target temperature, Current/Target humidity | Humidity only if the climate entity supports it                                                                                                  |
 
 ## 2. Prerequisites
 
-The components were designed to be used with ESP-IDF version 5.
-
-See below required configuration that needs to be present in your yaml file.
+ESPHome 2026.12 or newer with the ESP-IDF framework, pinned to ESP-IDF 5.5.6. ESPHome 2026.12 uses
+ESP-IDF 6.1 by default, which ships mbedTLS 4; the HomeKit SDK and the HomeKey library still use the
+mbedTLS 3 API.
 
 ```yaml
 esp32:
   board: <insert board id>
   framework:
     type: esp-idf
+    version: 5.5.6
     sdkconfig_options:
       CONFIG_COMPILER_OPTIMIZATION_SIZE: y
-      CONFIG_LWIP_MAX_SOCKETS: "16"
-      CONFIG_MBEDTLS_HKDF_C: y
 ```
 
 `CONFIG_COMPILER_OPTIMIZATION_SIZE` is not functionally required but assists with the size optimization since a full configuration will take a lot of space.
+`homekit_base` sets the options HomeKit needs itself (`CONFIG_LWIP_MAX_SOCKETS`, `CONFIG_MBEDTLS_HKDF_C`, SHA-512, a larger timer task stack), so they do not have to be in your configuration.
 
 ## 3. Components
 
-Project is divided into two different components, `homekit_base` which handles the bridge logic and `homekit` that handles the actual accessory logic (lights, switches, etc.).
+| Component | Purpose |
+|-----------|---------|
+| `homekit_base` | HomeKit core: pairing, setup code, the bridge accessory |
+| `homekit` | The accessories (lights, locks, switches, sensors, fans, climate) and HomeKey |
+| `homekey_reader` | Interface between the HomeKey logic and an NFC reader; loaded automatically |
+| `pn71xx` | ESPHome's PN7160/PN7161 core with Express mode (ECP) and APDU exchange added; replaces ESPHome's own and is used by ESPHome's `pn7160_spi` / `pn7160_i2c` |
+| `pn532`, `pn532_spi` | ESPHome's PN532 components, slightly modified for HomeKey |
 
-This repository also includes the `pn532` and `pn532_spi` components which are just slightly modified versions of the official ones from the ESPHome repository to suit HomeKey needs with no extra options added to them nor deleted, however, it's not guaranteed to be kept up to date with upstream changes.
+`pn71xx`, `pn532` and `pn532_spi` are copies of ESPHome components and are not guaranteed to follow later ESPHome changes. `pn71xx` is based on ESPHome 2026.12.2.
 
 > [!TIP]
-> For configuration examples, you can see the `.yaml` files in this repository, e.g. [lights-c3.yaml](lights-c3.yaml)
+> For configuration examples, see [examples/](examples/) (HomeKey door reader) and [tests/](tests/) (PN532, and the other entity types)
 
 ### 3.1. `homekit_base`
 
@@ -85,7 +92,7 @@ This repository also includes the `pn532` and `pn532_spi` components which are j
 
 #### 3.1.1. Configuration variables:
 
-- **port** (Optional, int): The port HomeKit should listen to
+- **port** (Optional, int): The port HomeKit should listen to - **Default:** `32042`
 - **meta** (Optional): Bridge information
   - **name** (Optional, string): Name of the bridge accessory
   - **model** (Optional, string): Model name for the bridge accessory
@@ -186,6 +193,7 @@ This is what handles the accessory logic like syncing states between HomeKit and
   ```
 - **sensor**
   - **id** (Required, [Sensor](https://esphome.io/components/sensor/)): Id of the sensor entity
+  - **temp_units** (Optional, string): `CELSIUS` or `FAHRENHEIT`, defaults to `CELSIUS`
   - **meta** (Optional): Accessory information
     - **name** (Optional, string): Name of the accessory, defaults to name of the entity
     - **model** (Optional, string): Model name for the accessory
@@ -223,27 +231,39 @@ This is what handles the accessory logic like syncing states between HomeKit and
           serial_number: "42424242"
           fw_rev: "0.16.2"
   ```
- - **fan** (Optional): Array of Fan Entities
-   - **id** (Required, [Fan](https://esphome.io/components/fan/)): Id of the fan entity
-   - **meta** (Optional): Accessory information
-     - **name** (Optional, string): Name of the accessory, defaults to name of the entity
-     - **model** (Optional, string): Model name for the accessory
-     - **manufacturer** (Optional, string): Manufacturer name for the accessory
-     - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
-     - **fw_rev** (Optional, string): Firmware revision for the accessory
+- **fan** (Optional): Array of Fan Entities
+  - **id** (Required, [Fan](https://esphome.io/components/fan/)): Id of the fan entity
+  - **meta** (Optional): Accessory information
+    - **name** (Optional, string): Name of the accessory, defaults to name of the entity
+    - **model** (Optional, string): Model name for the accessory
+    - **manufacturer** (Optional, string): Manufacturer name for the accessory
+    - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
+    - **fw_rev** (Optional, string): Firmware revision for the accessory
 
-   Example:
-   ```yaml
-   homekit:
-     fan:
-       - id: my_fan
-         meta:
-           name: "Living Room Fan"
-           manufacturer: "AMICI&CO"
-           model: "VENTUS"
-           serial_number: "42424242"
-           fw_rev: "0.16.2"
-   ```
+  Example:
+  ```yaml
+  homekit:
+    fan:
+      - id: my_fan
+        meta:
+          name: "Living Room Fan"
+          manufacturer: "AMICI&CO"
+          model: "VENTUS"
+          serial_number: "42424242"
+          fw_rev: "0.16.2"
+  ```
+
+- **climate** (Optional): Array of Climate Entities
+  - **id** (Required, [Climate](https://esphome.io/components/climate/)): Id of the climate entity
+  - **meta** (Optional): Accessory information, as for the other entity types
+
+  Example:
+  ```yaml
+  homekit:
+    climate:
+      - id: my_thermostat
+  ```
+
 ## 4. HomeKey
 
 > [!NOTE]
@@ -306,9 +326,11 @@ homekit:
 
 If you wish to contribute with a feature or a fix, a PR will be most welcomed
 
-The best way to support the work that i do is to :star: the repository but you can also buy me a :coffee: if you wish by sponsoring me on [GitHub](https://github.com/sponsors/rednblkx).
+This fork: issues and pull requests at [geirin/HAP-ESPHome](https://github.com/geirin/HAP-ESPHome).
 
-You can also choose to join the [Discord server](https://discord.com/invite/VWpZ5YyUcm) where you will find a helpful and lovely community.
+The original project is by [@rednblkx](https://github.com/rednblkx): you can :star: [rednblkx/HAP-ESPHome](https://github.com/rednblkx/HAP-ESPHome) or sponsor the author on [GitHub](https://github.com/sponsors/rednblkx).
+
+You can also join the original project's [Discord server](https://discord.com/invite/VWpZ5YyUcm) where you will find a helpful and lovely community.
 
 ## Credits
 
