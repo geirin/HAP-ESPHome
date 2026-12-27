@@ -6,8 +6,10 @@
 #include "esphome/components/nfc/nfc_tag.h"
 #include "esphome/components/nfc/nfc.h"
 #include "esphome/components/nfc/automation.h"
+#include "esphome/components/homekey_reader/homekey_reader.h"
 
 #include <cinttypes>
+#include <mutex>
 #include <vector>
 
 namespace esphome {
@@ -30,7 +32,7 @@ enum PN532ReadReady {
 
 class PN532BinarySensor;
 
-class PN532 : public PollingComponent {
+class PN532 : public PollingComponent, public homekey_reader::HomeKeyReader {
  public:
   void setup() override;
 
@@ -53,7 +55,12 @@ class PN532 : public PollingComponent {
 
   std::vector<uint8_t> inDataExchange(const std::vector<uint8_t>& data);
 
-  void set_ecp_frame(std::vector<uint8_t>& frame) { ecp_frame = frame; };
+  // homekey_reader::HomeKeyReader
+  void set_ecp_frame(const std::vector<uint8_t> &frame) override {
+    std::lock_guard<std::mutex> lock(this->ecp_mutex_);
+    this->ecp_frame = frame;
+  }
+  bool exchange_apdu(const std::vector<uint8_t> &command, std::vector<uint8_t> &response) override;
 
 
   void read_mode();
@@ -99,7 +106,8 @@ class PN532 : public PollingComponent {
   bool write_mifare_ultralight_tag_(nfc::NfcTagUid &uid, nfc::NdefMessage *message);
   bool clean_mifare_ultralight_();
 
-  std::vector<uint8_t> ecp_frame;
+  std::vector<uint8_t> ecp_frame;  // guarded by ecp_mutex_; set from the HomeKit task
+  std::mutex ecp_mutex_;
 
   bool updates_enabled_{ true };
   bool requested_read_{ false };

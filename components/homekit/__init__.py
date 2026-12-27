@@ -1,13 +1,13 @@
 from esphome import automation
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import mdns, wifi, light, lock, sensor, switch, climate, pn532, fan, esp32
+from esphome.components import mdns, wifi, light, lock, sensor, switch, climate, homekey_reader, fan, esp32
 from esphome.const import PLATFORM_ESP32, CONF_ID, CONF_TRIGGER_ID
 from esphome.core import ID, Lambda
 from esphome.components.esp32 import add_idf_component
 from .. import homekit_base
 
-AUTO_LOAD = ["homekit_base"]
+AUTO_LOAD = ["homekit_base", "homekey_reader"]
 DEPENDENCIES = ['esp32', 'network', 'homekit_base']
 CODEOWNERS = ["@rednblkx"]
 
@@ -22,6 +22,7 @@ SensorEntity = homekit_ns.class_('SensorEntity')
 SwitchEntity = homekit_ns.class_('SwitchEntity')
 LockEntity = homekit_ns.class_('LockEntity')
 FanEntity = homekit_ns.class_('FanEntity')
+ClimateEntity = homekit_ns.class_('ClimateEntity')
 OnHkSuccessTrigger = homekit_ns.class_(
     "HKAuthTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
 )
@@ -57,7 +58,7 @@ ACCESSORY_INFORMATION = {
 CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.GenerateID() : cv.declare_id(HAPAccessory),
     cv.Optional("light"): cv.ensure_list({cv.Required(CONF_ID): cv.use_id(light.LightState), cv.Optional("meta") : ACCESSORY_INFORMATION}),
-    cv.Optional("lock"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(lock.Lock), cv.Optional("nfc_id") : cv.use_id(pn532.PN532),
+    cv.Optional("lock"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(lock.Lock), cv.Optional("nfc_id") : cv.use_id(homekey_reader.HomeKeyReader),
         cv.Optional("on_hk_success"): automation.validate_automation(
             {
                 cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(OnHkSuccessTrigger),

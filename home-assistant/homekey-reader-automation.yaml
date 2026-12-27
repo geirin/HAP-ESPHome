@@ -1,0 +1,40 @@
+# Home Assistant automation: carries out the HomeKey reader's lock requests.
+#
+# Create it in the UI: Settings > Automations & scenes > Create automation >
+# Create new automation > three-dot menu > Edit in YAML, and paste this.
+# Check the two entity IDs first:
+#   - the reader's event entity "Door lock request" (Settings > Devices & services > ESPHome >
+#     the reader > Door lock request). With the test reader it is
+#     event.homekey_test_reader_door_lock_request or similar.
+#   - the real lock (or lock.bedroom_test_door while testing).
+#
+# The reader itself needs no permission to perform Home Assistant actions.
+
+alias: HomeKey reader - door lock
+description: Locks or unlocks the door lock when the HomeKey reader asks for it (HomeKey tap or Apple Home).
+mode: queued
+max: 5
+triggers:
+  - trigger: state
+    entity_id: event.homekey_reader_door_lock_request
+    # the event entity also changes when the reader comes back online; that is not a request
+    not_from:
+      - unavailable
+      - unknown
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.to_state.attributes.event_type == 'unlock' }}"
+        sequence:
+          - action: lock.unlock
+            target:
+              entity_id: lock.front_door
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.to_state.attributes.event_type == 'lock' }}"
+        sequence:
+          - action: lock.lock
+            target:
+              entity_id: lock.front_door

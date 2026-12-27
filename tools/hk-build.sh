@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Build the HomeKey reader on linuxbuilder and flash it from this Mac.
+#
+#   tools/hk-build.sh [options] [yaml]
+#
+#   yaml            file in examples/ (default: homekey-test-revE-c3.yaml)
+#   -b, --build     sync and build only (default)
+#   -u, --usb       build, copy firmware.factory.bin here and flash over USB
+#   -o, --ota       build and upload over Wi-Fi from linuxbuilder
+#   -l, --logs      show the device log over Wi-Fi (via linuxbuilder), no build
+#   -e, --erase     with --usb: erase the whole flash first (first flash of a board)
+#   -p, --port DEV  serial port (default: the only /dev/cu.usbmodem*)
+#   -s KEY VALUE    substitution passed to esphome (repeatable), e.g.
+#                   -s door_lock_entity lock.bedroom_test_door
+#
+# --usb writes firmware.factory.bin at 0x0 (bootloader, partition table, app). NVS is not
+# touched, so the HomeKit pairing survives; --erase wipes it.
+#
+# secrets.yaml lives on linuxbuilder only (examples/secrets.yaml) and is never copied.
+set -euo pipefail
+
+# --- settings ------------------------------------------------------------------------------
+BUILDER="user@buildhost"
+REMOTE_DIR="hap-esphome-pn7161"                       # relative to the home dir on linuxbuilder
+REMOTE_VENV="~/esphome-venv"                          # venv with esphome==2026.12.2
+LOCAL_DIR="$HOME/Desktop/homekey-esp32/hap-esphome-pn7161"
+LOCAL_OUT="$HOME/homekey-build"                       # where firmware.factory.bin is copied
+BAUD=460800
+# -------------------------------------------------------------------------------------------
+
+mode=build
+erase=0
+port=""
+yaml="homekey-test-revE-c3.yaml"
+subs=()
+name_override=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -b|--build) mode=build ;;
+    -u|--usb)   mode=usb ;;
+    -o|--ota)   mode=ota ;;
+    -l|--logs)  mode=logs ;;
+    -e|--erase) erase=1 ;;
+    -p|--port)  port="$2"; shift ;;
+    -s)         subs+=(-s "$2" "$3"); [[ "$2" == name ]] && name_override="$3"; shift 2 ;;
+    -h|--help)  sed -n '2,19p' "$0"; exit 0 ;;
+    *.yaml)     yaml="$1" ;;
+    *) echo "Unknown argument: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+[[ -f "$LOCAL_DIR/examples/$yaml" ]] || { echo "Not found: $LOCAL_DIR/examples/$yaml" >&2; exit 1; }
+
+# device name = substitutions: name: ...  (decides the build directory)
+name=$(awk '/^substitutions:/{s=1;next} s&&/^[^ #]/{s=0} s&&/^  name:/{print $2; exit}' "$LOCAL_DIR/examples/$yaml")
+[[ -n "$name_override" ]] && name="$name_override"
+[[ -n "$name" ]] || { echo "Could not read 'name' under substitutions in $yaml" >&2; exit 1; }
+
+esphome_remote() {  # run esphome on linuxbuilder in the examples dir: esphome_remote <command> [args]
+  local cmd=$1; shift
+  local args=""
+  if [[ -n "${subs[*]-}" ]]; then args=$(printf ' %q' "${subs[@]}"); fi
+  args+=" $cmd"$(printf ' %q' "$@")
+  ssh -t "$BUILDER" "cd $REMOTE_DIR/examples && $REMOTE_VENV/bin/esphome$args"
+}
+
+if [[ "$mode" == logs ]]; then
+  esphome_remote logs "$yaml"
+  exit 0
+fi
+
+echo "==> Sync to $BUILDER:$REMOTE_DIR"
+rsync -a --exclude '.esphome/' --exclude '.git/' --exclude 'secrets.yaml' \
+  "$LOCAL_DIR/" "$BUILDER:$REMOTE_DIR/"
+
+case "$mode" in
+  build)
+    echo "==> Build $yaml"
+    esphome_remote compile "$yaml"
+    ;;
+  ota)
+    echo "==> Build and upload over Wi-Fi: $yaml"
+    esphome_remote run "$yaml" --no-logs
+    ;;
+  usb)
+    echo "==> Build $yaml"
+    esphome_remote compile "$yaml"
+    mkdir -p "$LOCAL_OUT"
+    echo "==> Copy firmware.factory.bin"
+    scp "$BUILDER:$REMOTE_DIR/examples/.esphome/build/$name/build/firmware.factory.bin" "$LOCAL_OUT/$name.factory.bin"
+    if [[ -z "$port" ]]; then
+      ports=(/dev/cu.usbmodem*)
+      [[ -e "${ports[0]}" ]] || { echo "No /dev/cu.usbmodem* found; is the board connected?" >&2; exit 1; }
+      [[ ${#ports[@]} -eq 1 ]] || { echo "Several ports: ${ports[*]} - use --port" >&2; exit 1; }
+      port="${ports[0]}"
+    fi
+    if [[ $erase -eq 1 ]]; then
+      echo "==> Erase flash on $port"
+      python3 -m esptool -p "$port" erase_flash
+    fi
+    echo "==> Flash $port"
+    # chip type is detected, so this also works for the C6
+    python3 -m esptool -p "$port" -b "$BAUD" write_flash 0x0 "$LOCAL_OUT/$name.factory.bin"
+    echo "==> Done. Log over USB: python3 -m serial.tools.miniterm --raw --exit-char 24 $port 115200"
+    ;;
+esac

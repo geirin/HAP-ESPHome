@@ -1,6 +1,6 @@
 from esphome import automation
 import esphome.codegen as cg
-from esphome.components import nfc
+from esphome.components import homekey_reader, nfc
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ID,
@@ -11,13 +11,13 @@ from esphome.const import (
 )
 
 CODEOWNERS = ["@OttoWinter", "@jesserockz"]
-AUTO_LOAD = ["binary_sensor", "nfc"]
+AUTO_LOAD = ["binary_sensor", "homekey_reader", "nfc"]
 MULTI_CONF = True
 
 CONF_PN532_ID = "pn532_id"
 
 pn532_ns = cg.esphome_ns.namespace("pn532")
-PN532 = pn532_ns.class_("PN532", cg.PollingComponent)
+PN532 = pn532_ns.class_("PN532", cg.PollingComponent, homekey_reader.HomeKeyReader)
 
 PN532IsWritingCondition = pn532_ns.class_(
     "PN532IsWritingCondition", automation.Condition

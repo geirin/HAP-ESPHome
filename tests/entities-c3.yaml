@@ -1,0 +1,70 @@
+# Build test: the other HomeKit entity types (light, switch, fan, climate, sensor)
+esphome:
+  name: hap-entities
+esp32:
+  board: esp32-c3-devkitm-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    version: 5.5.6
+external_components:
+  - source:
+      type: local
+      path: ../components
+wifi:
+  ssid: test
+  password: testtest
+api:
+logger:
+output:
+  - platform: template
+    id: out1
+    type: binary
+    write_action: []
+light:
+  - platform: binary
+    id: light1
+    name: Light 1
+    output: out1
+switch:
+  - platform: template
+    id: switch1
+    name: Switch 1
+    optimistic: true
+fan:
+  - platform: template
+    id: fan1
+    name: Fan 1
+sensor:
+  - platform: template
+    id: temp1
+    name: Temperature 1
+    device_class: temperature
+    lambda: return 21.0;
+climate:
+  - platform: thermostat
+    id: climate1
+    name: Climate 1
+    sensor: temp1
+    min_heating_off_time: 300s
+    min_heating_run_time: 300s
+    min_idle_time: 30s
+    heat_action: []
+    idle_action: []
+    default_preset: Home
+    preset:
+      - name: Home
+        default_target_temperature_low: 20
+homekit_base:
+  setup_code: '159-35-728'
+homekit:
+  light:
+    - id: light1
+  switch:
+    - id: switch1
+  fan:
+    - id: fan1
+  sensor:
+    - id: temp1
+  climate:
+    - id: climate1

@@ -137,7 +137,12 @@ void PN532::update() {
     obj->on_scan_end();
 
   // Enhanced Contactless Polling sequence
-  if (this->ecp_frame.size() > 0) {
+  std::vector<uint8_t> ecp_frame;
+  {
+    std::lock_guard<std::mutex> lock(this->ecp_mutex_);
+    ecp_frame = this->ecp_frame;
+  }
+  if (ecp_frame.size() > 0) {
     if (this->next_flow_ == 0) {
       if (!this->write_command_({
               PN532_COMMAND_WRITEREGISTER,
@@ -301,6 +306,9 @@ void PN532::loop() {
 
   if (next_task_ == READ) {
     auto tag = this->read_tag_(nfcid);
+    if (this->target_handler_) {
+      this->target_handler_();  // HomeKey transaction (returns quietly if the target is not HomeKey)
+    }
     for (auto *trigger : this->triggers_ontag_)
       trigger->process(tag);
 
@@ -375,6 +383,17 @@ std::vector<uint8_t> PN532::inDataExchange(const std::vector<uint8_t>& data) {
     return std::vector<uint8_t>();
   }
   return buffer;
+}
+
+bool PN532::exchange_apdu(const std::vector<uint8_t> &command, std::vector<uint8_t> &response) {
+  response.clear();
+  auto data = this->inDataExchange(command);
+  // the first byte is the PN532 status; 0x00 means success
+  if (data.empty() || data[0] != 0x00) {
+    return false;
+  }
+  response.assign(data.begin() + 1, data.end());
+  return true;
 }
 
 bool PN532::write_command_(const std::vector<uint8_t>& data) {

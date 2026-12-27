@@ -33,9 +33,10 @@ namespace esphome
       HAPAccessory();
       float get_setup_priority() const override { return setup_priority::AFTER_WIFI + 1; }
       void setup() override;
+      void loop() override;
       void dump_config() override;
       #ifdef USE_HOMEKEY
-      pn532::PN532* nfc = nullptr;
+      homekey_reader::HomeKeyReader* nfc = nullptr;
       HKFinish hkHwFinish = SILVER;
       #endif
       #ifdef USE_LIGHT
@@ -47,7 +48,7 @@ namespace esphome
       LockEntity* add_lock(lock::Lock* lockPtr);
       #endif
       #ifdef USE_HOMEKEY
-      void set_nfc_ctx(pn532::PN532* nfcCtx);
+      void set_nfc_ctx(homekey_reader::HomeKeyReader* nfcCtx);
       void set_hk_hw_finish(HKFinish color);
       #endif
       #ifdef USE_FAN

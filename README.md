@@ -26,7 +26,7 @@ See [Components](#3-components) for documentation.
 | Type   | Attributes                                                            | Notes                                                                                                                                               |
 |--------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
 | Light  | On/Off, Brightness, RGB, Color Temperature                            |                                                                                                                                                     |
-| Lock   | Lock/Unlock                                                           | Homekey can be enabled but only the `pn532_spi` component is supported to be used with it                                                           |
+| Lock   | Lock/Unlock                                                           | Homekey can be enabled with `pn532_spi`, or with a PN7161 through `pn7160_spi`/`pn7160_i2c` (see [PN7161.md](PN7161.md))                          |
 | Switch | On/Off                                                                |                                                                                                                                                     |
 | Sensor | Temperature, Humidity, Illuminance, Air Quality, CO2, CO, PM10, PM2.5 | `device_class` property has to be declared with the sensor type as per HASS [docs](https://www.home-assistant.io/integrations/sensor/#device-class) |
 | Fan    | On/Off                                                                |                                                                                                                                                     |
@@ -237,7 +237,7 @@ This is what handles the accessory logic like syncing states between HomeKit and
 ### 4.2 Setup
 
 > [!IMPORTANT]
-> Only PN532 over SPI(`pn532_spi` component) is supported at the moment due to required modifications that haven't been ported to other protocols or chips
+> Supported readers: PN532 over SPI (`pn532_spi`) and NXP PN7161 over SPI or I2C (`pn7160_spi` / `pn7160_i2c`, see [PN7161.md](PN7161.md)). A PN7160 also works, but without Express mode (it has no ECP).
 
 > [!NOTE]
 > For quick reactions and to avoid issues, don't raise the `update_interval` over 500ms

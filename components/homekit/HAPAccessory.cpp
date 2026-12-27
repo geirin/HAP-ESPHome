@@ -43,6 +43,13 @@ namespace esphome
       }
       #endif
     }
+    void HAPAccessory::loop() {
+      #ifdef USE_LOCK
+      for (const auto &v : locks) {
+        v->loop();
+      }
+      #endif
+    }
     void HAPAccessory::dump_config() {
       #ifdef USE_LOCK
       ESP_LOGCONFIG(TAG, "Lock HK Entities: %d", locks.size());
@@ -73,7 +80,7 @@ namespace esphome
     }
     #endif
     #ifdef USE_HOMEKEY
-    void HAPAccessory::set_nfc_ctx(pn532::PN532* nfcCtx) {
+    void HAPAccessory::set_nfc_ctx(homekey_reader::HomeKeyReader* nfcCtx) {
       nfc = nfcCtx;
     }
     void HAPAccessory::set_hk_hw_finish(HKFinish color) {

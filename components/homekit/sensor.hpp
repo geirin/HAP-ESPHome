@@ -18,8 +18,8 @@ namespace esphome
       static constexpr const char* TAG = "SensorEntity";
       sensor::Sensor* sensorPtr;
       static void on_sensor_update(sensor::Sensor* obj, float v) {
-        ESP_LOGD(TAG, "%s value: %.2f", obj->get_name().c_str(), v);
-        hap_acc_t* acc = hap_acc_get_by_aid(hap_get_unique_aid(std::to_string(obj->get_object_id_hash()).c_str()));
+        ESP_LOGD(TAG, "%s value: %.2f", hap_entity_name(obj).c_str(), v);
+        hap_acc_t* acc = hap_acc_get_by_aid(hap_get_unique_aid(std::to_string(hap_entity_hash(obj)).c_str()));
         if (acc) {
           hap_serv_t* hs = hap_serv_get_next(hap_acc_get_first_serv(acc));
           if (hs) {
@@ -39,7 +39,7 @@ namespace esphome
       static int sensor_read(hap_char_t* hc, hap_status_t* status_code, void* serv_priv, void* read_priv) {
         if (serv_priv) {
           sensor::Sensor* sensorPtr = (sensor::Sensor*)serv_priv;
-          ESP_LOGD(TAG, "Read called for Accessory %s (%s)", std::to_string(sensorPtr->get_object_id_hash()).c_str(), sensorPtr->get_name().c_str());
+          ESP_LOGD(TAG, "Read called for Accessory %s (%s)", std::to_string(hap_entity_hash(sensorPtr)).c_str(), hap_entity_name(sensorPtr).c_str());
           hap_val_t sensorValue;
           float v = sensorPtr->get_state();
           if (ceilf(v) == v) {
@@ -99,7 +99,7 @@ namespace esphome
               .identify_routine = acc_identify,
           };
           hap_acc_t* accessory = nullptr;
-          std::string accessory_name = sensorPtr->get_name();
+          std::string accessory_name = hap_entity_name(sensorPtr);
           if (accessory_info[NAME] == NULL) {
             acc_cfg.name = strdup(accessory_name.c_str());
           }
@@ -107,13 +107,13 @@ namespace esphome
           acc_cfg.name = strdup(accessory_info[NAME]);
           }
           if (accessory_info[SN] == NULL) {
-            acc_cfg.serial_num = strdup(std::to_string(sensorPtr->get_object_id_hash()).c_str());
+            acc_cfg.serial_num = strdup(std::to_string(hap_entity_hash(sensorPtr)).c_str());
           }
           else {
             acc_cfg.serial_num = strdup(accessory_info[SN]);
           }
           accessory = hap_acc_create(&acc_cfg);
-          ESP_LOGD(TAG, "ID HASH: %lu", sensorPtr->get_object_id_hash());
+          ESP_LOGD(TAG, "ID HASH: %lu", hap_entity_hash(sensorPtr));
           hap_serv_set_priv(service, sensorPtr);
 
           /* Set the read callback for the service */
@@ -124,7 +124,7 @@ namespace esphome
 
 
           /* Add the Accessory to the HomeKit Database */
-          hap_add_bridged_accessory(accessory, hap_get_unique_aid(std::to_string(sensorPtr->get_object_id_hash()).c_str()));
+          hap_add_bridged_accessory(accessory, hap_get_unique_aid(std::to_string(hap_entity_hash(sensorPtr)).c_str()));
           if (!sensorPtr->is_internal())
             sensorPtr->add_on_state_callback([this](float v) { SensorEntity::on_sensor_update(sensorPtr, v); });
           ESP_LOGI(TAG, "Sensor '%s' linked to HomeKit", accessory_name.c_str());

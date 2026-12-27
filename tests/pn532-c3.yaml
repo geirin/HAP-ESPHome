@@ -1,0 +1,37 @@
+# Build test: HomeKey with a PN532 over SPI (the reader HAP-ESPHome supported before)
+esphome:
+  name: homekey-reader
+esp32:
+  board: esp32-c3-devkitm-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    version: 5.5.6
+external_components:
+  - source:
+      type: local
+      path: ../components
+wifi:
+  ssid: test
+  password: testtest
+api:
+logger:
+lock:
+  - platform: template
+    id: this_lock
+    name: Main Lock
+    optimistic: true
+spi:
+  clk_pin: 4
+  miso_pin: 5
+  mosi_pin: 6
+pn532_spi:
+  id: nfc_spi_module
+  cs_pin: 7
+  update_interval: 100ms
+homekit_base:
+  setup_code: '159-35-728'
+homekit:
+  lock:
+    - id: this_lock
+      nfc_id: nfc_spi_module

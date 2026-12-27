@@ -19,8 +19,8 @@ namespace esphome
       static constexpr const char* TAG = "ClimateEntity";
       climate::Climate* climatePtr;
       static void on_climate_update(climate::Climate& obj) {
-        ESP_LOGI(TAG, "%s Mode: %d Action: %d CTemp: %.2f TTemp: %.2f CHum: %.2f THum: %.2f", obj.get_name().c_str(), obj.mode, obj.action, obj.current_temperature, obj.target_temperature, obj.current_humidity, obj.target_humidity);
-        hap_acc_t* acc = hap_acc_get_by_aid(hap_get_unique_aid(std::to_string(obj.get_object_id_hash()).c_str()));
+        ESP_LOGI(TAG, "%s Mode: %d Action: %d CTemp: %.2f TTemp: %.2f CHum: %.2f THum: %.2f", hap_entity_name(&obj).c_str(), obj.mode, obj.action, obj.current_temperature, obj.target_temperature, obj.current_humidity, obj.target_humidity);
+        hap_acc_t* acc = hap_acc_get_by_aid(hap_get_unique_aid(std::to_string(hap_entity_hash(&obj)).c_str()));
         if (acc) {
           hap_serv_t* hs = hap_acc_get_serv_by_uuid(acc, HAP_SERV_UUID_THERMOSTAT);
           hap_char_t* current_mode = hap_serv_get_char_by_uuid(hs, HAP_CHAR_UUID_CURRENT_HEATING_COOLING_STATE);
@@ -139,9 +139,9 @@ namespace esphome
         hap_acc_t* accessory = nullptr;
         hap_serv_t* service = nullptr;
         hap_serv_t* service_fan = nullptr;
-        std::string accessory_name = this->climatePtr->get_name();
+        std::string accessory_name = hap_entity_name(this->climatePtr);
         acc_cfg.name = accessory_name.data();
-        acc_cfg.serial_num = std::to_string(this->climatePtr->get_object_id_hash()).data();
+        acc_cfg.serial_num = strdup(std::to_string(hap_entity_hash(this->climatePtr)).c_str());
         climate::ClimateTraits climateTraits = this->climatePtr->get_traits();
         climate::ClimateMode climateMode = this->climatePtr->mode;
         climate::ClimateAction climateAction = this->climatePtr->action;
@@ -186,10 +186,10 @@ namespace esphome
         }
         ESP_LOGI(TAG, "CTemp: %.2f TTemp: %.2f CHum: %.2f THum: %.2f", this->climatePtr->current_temperature, this->climatePtr->target_temperature, this->climatePtr->current_humidity, this->climatePtr->target_humidity);
         service = hap_serv_thermostat_create(current_mode, target_mode, this->climatePtr->current_temperature, this->climatePtr->target_temperature, units);
-        if (climateTraits.get_supports_current_humidity()) {
+        if (climateTraits.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY)) {
           hap_serv_add_char(service, hap_char_current_relative_humidity_create(this->climatePtr->current_humidity));
         }
-        if (climateTraits.get_supports_target_humidity()) {
+        if (climateTraits.has_feature_flags(climate::CLIMATE_SUPPORTS_TARGET_HUMIDITY)) {
           hap_serv_add_char(service, hap_char_target_relative_humidity_create(this->climatePtr->target_humidity));
         }
         // service_fan = hap_serv_fan_v2_create(!this->climatePtr->fan_mode ? 1 : 0);
@@ -198,8 +198,8 @@ namespace esphome
         if (service) {
           /* Create accessory object */
           accessory = hap_acc_create(&acc_cfg);
-          ESP_LOGI(TAG, "ID HASH: %lu", this->climatePtr->get_object_id_hash());
-          hap_serv_set_priv(service, strdup(std::to_string(this->climatePtr->get_object_id_hash()).c_str()));
+          ESP_LOGI(TAG, "ID HASH: %lu", hap_entity_hash(this->climatePtr));
+          hap_serv_set_priv(service, strdup(std::to_string(hap_entity_hash(this->climatePtr)).c_str()));
 
           /* Set the write callback for the service */
           hap_serv_set_write_cb(service, climate_write);
@@ -210,7 +210,7 @@ namespace esphome
 
 
           /* Add the Accessory to the HomeKit Database */
-          hap_add_bridged_accessory(accessory, hap_get_unique_aid(std::to_string(this->climatePtr->get_object_id_hash()).c_str()));
+          hap_add_bridged_accessory(accessory, hap_get_unique_aid(std::to_string(hap_entity_hash(this->climatePtr)).c_str()));
         }
       }
     };

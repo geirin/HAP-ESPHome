@@ -2,6 +2,7 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.const import CONF_PORT, PLATFORM_ESP32, CONF_ID
 from esphome.core import CORE
+from esphome.components import esp32
 from esphome.components.esp32 import add_idf_component, add_idf_sdkconfig_option
 from pathlib import Path
 import re
@@ -105,5 +106,11 @@ async def to_code(config):
     if CONF_PORT in config:
         add_idf_sdkconfig_option("CONFIG_HAP_HTTP_SERVER_PORT", config[CONF_PORT])
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_HKDF_C", True)
+    # Pair-setup (SRP) and the HomeKit SDK use SHA-512; ESPHome 2026.12 compiles it out unless asked for
+    if hasattr(esp32, "require_mbedtls_sha512"):
+        esp32.require_mbedtls_sha512()
     add_idf_sdkconfig_option("CONFIG_LWIP_MAX_SOCKETS", 16)
+    # The HomeKit SDK's pair-setup timeout runs in the FreeRTOS timer task and logs with printf,
+    # which ESPHome routes through its logger; the default 2 KB stack overflows there
+    add_idf_sdkconfig_option("CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH", 4096)
     await cg.register_component(var, config)

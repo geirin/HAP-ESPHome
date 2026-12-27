@@ -4,3 +4,8 @@
 /.esphome/
 /secrets.yaml
 __pycache__
+examples/secrets.yaml
+examples/.esphome/
+tests/.esphome/
+__pycache__/
+*.log

@@ -1,0 +1,74 @@
+# Diagnostic entities for the HomeKey reader (shown under "Diagnostic" on the device page in
+# Home Assistant). Included by the reader YAML files with:
+#   packages:
+#     diagnostics: !include homekey-diagnostics.yaml
+# Expects the NFC reader to have id: nfc_reader.
+
+sensor:
+  - platform: template
+    name: HomeKey issuers
+    icon: mdi:account-key
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return homekit::LockEntity::hk_issuer_count();
+  - platform: template
+    name: HomeKey endpoints
+    icon: mdi:cellphone-key
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return homekit::LockEntity::hk_endpoint_count();
+  - platform: template
+    name: HomeKit controllers
+    icon: mdi:home-account
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return homekit::LockEntity::hk_paired_controllers();
+  - platform: template
+    name: HomeKey taps accepted
+    icon: mdi:check-circle-outline
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 30s
+    lambda: return homekit::LockEntity::hk_success_count();
+  - platform: template
+    name: HomeKey taps rejected
+    icon: mdi:close-circle-outline
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 30s
+    lambda: return homekit::LockEntity::hk_fail_count();
+
+text_sensor:
+  - platform: template
+    name: HomeKey reader group ID
+    icon: mdi:identifier
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: return {homekit::LockEntity::hk_reader_gid()};
+  - platform: template
+    id: last_tap
+    name: Last HomeKey tap
+    icon: mdi:nfc-variant
+    update_interval: never
+
+binary_sensor:
+  - platform: template
+    name: NFC reader problem
+    device_class: problem
+    entity_category: diagnostic
+    lambda: return !id(nfc_reader)->reader_healthy();
+
+# One event per HomeKey tap, for automations and the Activity log in Home Assistant
+event:
+  - platform: template
+    id: homekey_tap
+    name: HomeKey tap
+    icon: mdi:nfc-variant
+    event_types:
+      - accepted
+      - rejected
