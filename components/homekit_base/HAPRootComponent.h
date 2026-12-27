@@ -27,6 +27,7 @@ namespace homekit {
   private:
     static constexpr const char* TAG = "HAPRootComponent";
     std::map<AInfo, const char*> accessory_info = {{NAME, "ESPH Bridge"}, {MODEL, "HAP-BRIDGE"}, {SN, "16161616"}, {MANUFACTURER, "rednblkx"}, {FW_REV, "0.1"}};
+    bool accessory_failed_{false};  // hap_acc_create() failed in the constructor; HomeKit is not started
   public:
     float get_setup_priority() const override { return setup_priority::LATE; }
     void factory_reset();

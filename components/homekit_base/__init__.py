@@ -5,6 +5,7 @@ from esphome.core import CORE
 from esphome.components import esp32
 from esphome.components.esp32 import add_idf_component, add_idf_sdkconfig_option
 from pathlib import Path
+import logging
 import re
 
 DEPENDENCIES = ['esp32', 'network', 'mdns']
@@ -16,16 +17,28 @@ HAPRootComponent = homekit_ns.class_('HAPRootComponent', cg.Component)
 AInfo = homekit_ns.enum("AInfo")
 CONF_HAP_ID = "hap_id"
 
+_LOGGER = logging.getLogger(__name__)
+
+DEFAULT_SETUP_CODE = "159-35-728"
+# Codes the HomeKit Accessory Protocol does not allow (all digits equal, 12345678, 87654321)
+TRIVIAL_SETUP_CODES = {f"{d * 3}-{d * 2}-{d * 3}" for d in "0123456789"} | {"123-45-678", "876-54-321"}
+
+
 def hk_setup_code(value):
-    """Validate that a given config value is a valid icon."""
+    """Validate a HomeKit setup code (XXX-XX-XXX, not trivial)."""
     value = cv.string_strict(value)
     if not value:
         return value
-    if re.match("^[\\d]{3}-[\\d]{2}-[\\d]{3}$", value):
-        return value
-    raise cv.Invalid(
-        'Setup code must match the format XXX-XX-XXX'
-    )
+    if not re.match("^[\\d]{3}-[\\d]{2}-[\\d]{3}$", value):
+        raise cv.Invalid('Setup code must match the format XXX-XX-XXX')
+    if value in TRIVIAL_SETUP_CODES:
+        raise cv.Invalid(f"Setup code {value} is not allowed by HomeKit; choose another one")
+    if value == DEFAULT_SETUP_CODE:
+        _LOGGER.warning(
+            "homekit_base uses the well-known default setup code %s; anyone on the network can "
+            "pair the device until it is paired. Set setup_code.", DEFAULT_SETUP_CODE
+        )
+    return value
 
 ACC_INFO = {
     "name": AInfo.NAME,

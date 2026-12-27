@@ -61,8 +61,8 @@ namespace esphome
                 .manufacturer = strdup(accessory_info[MANUFACTURER]),
                 .serial_num = strdup(accessory_info[SN]),
                 .fw_rev = strdup(accessory_info[FW_REV]),
-                .hw_rev = "1.0",
-                .pv = "1.1.0",
+                .hw_rev = const_cast<char *>("1.0"),
+                .pv = const_cast<char *>("1.1.0"),
                 .cid = HAP_CID_BRIDGE,
                 .identify_routine = acc_identify,
             };
@@ -70,9 +70,11 @@ namespace esphome
             /* Create accessory object */
             accessory = hap_acc_create(&cfg);
             if (!accessory) {
+                // Out of memory at start-up. Do not end the calling task (that is ESPHome's main
+                // loop); mark the component failed in setup() and leave HomeKit off.
                 ESP_LOGE(TAG, "Failed to create accessory");
-                hap_acc_delete(accessory);
-                vTaskDelete(NULL);
+                this->accessory_failed_ = true;
+                return;
             }
 
             /* Add a dummy Product Data */
@@ -94,6 +96,10 @@ namespace esphome
             // hap_http_debug_enable();
             // hap_set_debug_level(HAP_DEBUG_LEVEL_INFO);
             // esp_log_level_set("HAP", ESP_LOG_INFO);
+            if (this->accessory_failed_) {
+                this->mark_failed();
+                return;
+            }
             hap_start();
             ESP_LOGI(TAG, "HAP Bridge started!");
         }
