@@ -44,8 +44,8 @@ See [Components](#3-components) for documentation.
 
 | Type   | Attributes                                                            | Notes                                                                                                                                               |
 |--------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| Light  | On/Off, Brightness, RGB, Color Temperature                            |                                                                                                                                                     |
 | Lock   | Lock/Unlock                                                           | Homekey can be enabled with `pn532_spi`, or with a PN7161 through `pn7160_spi`/`pn7160_i2c` (see [PN7161.md](PN7161.md))                          |
+| Light  | On/Off, Brightness, RGB, Color Temperature                            |                                                                                                                                                     |
 | Switch | On/Off                                                                |                                                                                                                                                     |
 | Sensor | Temperature, Humidity, Illuminance, Air Quality, CO2, CO, PM10, PM2.5 | `device_class` property has to be declared with the sensor type as per HASS [docs](https://www.home-assistant.io/integrations/sensor/#device-class) |
 | Fan    | On/Off                                                                |                                                                                                                                                     |
@@ -135,27 +135,8 @@ This will function like any regular button in ESPHome and therefore will be visi
 This is what handles the accessory logic like syncing states between HomeKit and ESPHome and basic information (name, attributes, etc.).
 
 #### 3.2.1. Configuration variables:
-- **light** (Optional): Array of Light entities
-  - **id** (Required, [Light](https://esphome.io/components/light/)) - Id of the light entity
-  - **meta** (Optional): Accessory information
-    - **name** (Optional, string): Name of the accessory, defaults to name of the entity
-    - **model** (Optional, string): Model name for the accessory
-    - **manufacturer** (Optional, string): Manufacturer name for the accessory
-    - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
-    - **fw_rev** (Optional, string): Firmware revision for the accessory
-   
-  Example:
-  ```yaml
-  homekit:
-    light:
-      - id: desk_light
-        meta:
-          name: "RGB Light"
-          manufacturer: "AMICI&CO"
-          model: "IGNIS"
-          serial_number: "42424242"
-          fw_rev: "0.16.2"
-  ```
+
+All entity types are optional; list the ones that should appear in Apple Home. A HomeKey reader needs `lock` (with `nfc_id`).
 
 - **lock** (Optional): Array of Lock Entities
   - **id** (Required, [Lock](https://esphome.io/components/lock/)) - Id of the lock entity
@@ -191,7 +172,51 @@ This is what handles the accessory logic like syncing states between HomeKit and
             ESP_LOGI("GSDGSGS", "IT FAILED :(");
         hk_hw_finish: "SILVER"
   ```
-- **sensor**
+
+- **light** (Optional): Array of Light entities
+  - **id** (Required, [Light](https://esphome.io/components/light/)) - Id of the light entity
+  - **meta** (Optional): Accessory information
+    - **name** (Optional, string): Name of the accessory, defaults to name of the entity
+    - **model** (Optional, string): Model name for the accessory
+    - **manufacturer** (Optional, string): Manufacturer name for the accessory
+    - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
+    - **fw_rev** (Optional, string): Firmware revision for the accessory
+   
+  Example:
+  ```yaml
+  homekit:
+    light:
+      - id: desk_light
+        meta:
+          name: "RGB Light"
+          manufacturer: "AMICI&CO"
+          model: "IGNIS"
+          serial_number: "42424242"
+          fw_rev: "0.16.2"
+  ```
+
+- **switch** (Optional): Array of Switch entities
+  - **id** (Required, [Switch](https://esphome.io/components/switch/)): Id of the switch entity
+  - **meta** (Optional): Accessory information
+    - **name** (Optional, string): Name of the accessory, defaults to name of the entity
+    - **model** (Optional, string): Model name for the accessory
+    - **manufacturer** (Optional, string): Manufacturer name for the accessory
+    - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
+    - **fw_rev** (Optional, string): Firmware revision for the accessory
+
+  Example:
+  ```yaml
+  homekit:
+    switch:
+      - id: some_switch
+        meta:
+          manufacturer: "AMICI&CO"
+          model: "TRANSMUTO"
+          serial_number: "42424242"
+          fw_rev: "0.16.2"
+  ```
+
+- **sensor** (Optional): Array of Sensor entities
   - **id** (Required, [Sensor](https://esphome.io/components/sensor/)): Id of the sensor entity
   - **temp_units** (Optional, string): `CELSIUS` or `FAHRENHEIT`, defaults to `CELSIUS`
   - **meta** (Optional): Accessory information
@@ -212,25 +237,7 @@ This is what handles the accessory logic like syncing states between HomeKit and
           serial_number: "42424242"
           fw_rev: "0.16.2"
   ```
-- **switch**
-  - **id** (Required, [Switch](https://esphome.io/components/switch/)): Id of the switch entity
-  - **meta** (Optional): Accessory information
-    - **name** (Optional, string): Name of the accessory, defaults to name of the entity
-    - **model** (Optional, string): Model name for the accessory
-    - **manufacturer** (Optional, string): Manufacturer name for the accessory
-    - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
-    - **fw_rev** (Optional, string): Firmware revision for the accessory
 
-  Example:
-  ```yaml
-    switch:
-      - id: some_switch
-        meta:
-          manufacturer: "AMICI&CO"
-          model: "TRANSMUTO"
-          serial_number: "42424242"
-          fw_rev: "0.16.2"
-  ```
 - **fan** (Optional): Array of Fan Entities
   - **id** (Required, [Fan](https://esphome.io/components/fan/)): Id of the fan entity
   - **meta** (Optional): Accessory information
