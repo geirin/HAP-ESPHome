@@ -158,7 +158,7 @@ This is what handles the accessory logic like syncing states between HomeKit and
     - **manufacturer** (Optional, string): Manufacturer name for the accessory
     - **serial_number** (Optional, string): Serial number for the accessory, defaults to internal object id
     - **fw_rev** (Optional, string): Firmware revision for the accessory
-  - **nfc_id** (Optional, [PN532](https://esphome.io/components/binary_sensor/pn532.html#over-spi)): Id of the `pn532_spi` component, used for the HomeKey functionality
+  - **nfc_id** (Optional, ID): Id of the NFC reader component (`pn532_spi`, `pn7160_spi` or `pn7160_i2c`), used for the HomeKey functionality
   - **on_hk_success** (Optional, [Action](https://esphome.io/automations/actions)): Action to be executed when Homekey is successfully authenticated
   - **on_hk_fail** (Optional, [Action](https://esphome.io/automations/actions)): Action to be executed when Homekey fails to authenticate
   - **hk_hw_finish**(Optional, string): Color of the Homekey card from the predefined `BLACK`, `SILVER`, `GOLD` and `TAN`, defaults to `BLACK`
@@ -247,7 +247,7 @@ This is what handles the accessory logic like syncing states between HomeKit and
 ## 4. HomeKey
 
 > [!NOTE]
-> If you notice an error in the logs that says `Can't decode message length.`, you can safely ignore it. The project is using a "hijacked" version of the official pn532 component and the message is part of the normal operation of it since it's meant to be used with "regular" NFC Tags.
+> PN532 only: if you notice an error in the logs that says `Can't decode message length.`, you can safely ignore it. The project is using a "hijacked" version of the official pn532 component and the message is part of the normal operation of it since it's meant to be used with "regular" NFC Tags.
 
 ### 4.1 Disclaimer
 
@@ -257,10 +257,12 @@ This is what handles the accessory logic like syncing states between HomeKit and
 ### 4.2 Setup
 
 > [!IMPORTANT]
-> Supported readers: PN532 over SPI (`pn532_spi`) and NXP PN7161 over SPI or I2C (`pn7160_spi` / `pn7160_i2c`, see [PN7161.md](PN7161.md)). A PN7160 also works, but without Express mode (it has no ECP).
+> Supported readers: PN532 over SPI (`pn532_spi`) and NXP PN7161 over SPI or I2C (`pn7160_spi` / `pn7160_i2c`, see [PN7161.md](PN7161.md); only SPI has been tested). A PN7160 also works, but without Express mode (it has no ECP).
 
 > [!NOTE]
-> For quick reactions and to avoid issues, don't raise the `update_interval` over 500ms
+> PN532: for quick reactions and to avoid issues, don't raise the `update_interval` over 500ms
+
+PN532:
 
 ```yaml
 spi:
@@ -279,6 +281,27 @@ homekit:
       nfc_id: nfc_spi_module
 ```
 
+PN7161 (pins as on carrier board rev E; complete configurations are in `examples/`):
+
+```yaml
+spi:
+  clk_pin: GPIO4
+  miso_pin: GPIO5
+  mosi_pin: GPIO6
+
+pn7160_spi:
+  id: nfc_reader
+  cs_pin: GPIO7
+  irq_pin: GPIO3
+  ven_pin: GPIO10
+  data_rate: 4MHz
+
+homekit:
+  lock:
+    - id: <insert lock id>
+      nfc_id: nfc_reader
+```
+
 ## Support & Contributing
 
 If you wish to contribute with a feature or a fix, a PR will be most welcomed
@@ -293,10 +316,10 @@ You can also choose to join the [Discord server](https://discord.com/invite/VWpZ
 
 [@kupa22](https://github.com/kupa22) - [Documenting](https://github.com/kupa22/apple-homekey) the HAP part for the Homekey
 
-[ESPHome](https://github.com/esphome/esphome) - ESPHome and the PN532 module
+[ESPHome](https://github.com/esphome/esphome) - ESPHome and the PN532 and PN7160 components
 
 [Espressif](https://github.com/espressif) - [esp-homekit-sdk](https://github.com/espressif/esp-homekit-sdk)
 
 ## License
 
-This repository consists of multiple licenses since it contains some components([pn532](https://github.com/rednblkx/HAP-ESPHome/tree/main/components/pn532) and [pn532_spi](https://github.com/rednblkx/HAP-ESPHome/tree/main/components/pn532_spi)) originally from the [ESPHome](https://github.com/esphome/esphome) repository, please consult the LICENSE file in each folder in the [components](https://github.com/rednblkx/HAP-ESPHome/tree/main/components) folder.
+This repository consists of multiple licenses since it contains some components (`pn532`, `pn532_spi` and `pn71xx`) originally from the [ESPHome](https://github.com/esphome/esphome) repository, please consult the LICENSE file in each folder in the [components](components) folder.
