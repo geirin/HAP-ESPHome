@@ -284,7 +284,7 @@ All entity types are optional; list the ones that should appear in Apple Home. A
 ### 4.2 Setup
 
 > [!IMPORTANT]
-> Supported readers: PN532 over SPI (`pn532_spi`) and NXP PN7161 over SPI or I2C (`pn7160_spi` / `pn7160_i2c`, see [PN7161.md](PN7161.md); only SPI has been tested). A PN7160 also works, but without Express mode (it has no ECP).
+> Supported readers: PN532 over SPI (`pn532_spi`) and NXP PN7161 over SPI or I2C (`pn7160_spi` / `pn7160_i2c`, see [PN7161.md](PN7161.md); only SPI has been tested). The names are ESPHome's and cover both chips. A PN7160 also works, but without Express mode (it has no ECP).
 
 > [!NOTE]
 > PN532: for quick reactions and to avoid issues, don't raise the `update_interval` over 500ms
