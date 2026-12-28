@@ -16,7 +16,7 @@ HomeKit support for ESPHome-based ESP32 devices
 > - **Examples** for an ESP32-C3 / ESP32-C6 door reader that operates a Home Assistant lock through an automation, so the device needs no permission to perform Home Assistant actions: [examples/](examples/), [home-assistant/](home-assistant/)
 >
 > **Status:** tested on hardware (carrier board rev E, ESP32-C3, PN7161 on SPI): HomeKit pairing, lock control,
-> the failure cases, and HomeKey with iPhone and Apple Watch (Express and with Face ID; about 200 ms per tap,
+> the failure cases, and HomeKey with iPhone and Apple Watch (Express and with Face ID; about 70 ms per tap,
 > one unlock per tap, bank cards rejected), guest access added and removed, and removing the reader from
 > Apple Home. See the [test checklist](PN7161.md#test-checklist).
 
