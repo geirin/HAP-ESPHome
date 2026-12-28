@@ -6,12 +6,16 @@
 #   yaml            file in examples/ (default: homekey-test-revE-c3.yaml)
 #   -b, --build     sync and build only (default)
 #   -u, --usb       build, copy firmware.factory.bin here and flash over USB
-#   -o, --ota       build and upload over Wi-Fi from linuxbuilder
-#   -l, --logs      show the device log over Wi-Fi (via linuxbuilder), no build
+#   -o, --ota       build and upload over Wi-Fi
+#   -l, --logs      show the device log over Wi-Fi, no build
+#   -d, --device H  device address for --ota/--logs (default: <name>.local)
 #   -e, --erase     with --usb: erase the whole flash first (first flash of a board)
 #   -p, --port DEV  serial port (default: the only /dev/cu.usbmodem*)
 #   -s KEY VALUE    substitution passed to esphome (repeatable), e.g.
 #                   -s door_lock_entity lock.bedroom_test_door
+#
+# --ota and --logs run esphome on the build host, but the connection to the device goes through
+# this Mac (ssh -R), so the build host does not need to reach the device and secrets.yaml stays there.
 #
 # --usb writes firmware.factory.bin at 0x0 (bootloader, partition table, app). NVS is not
 # touched, so the HomeKit pairing survives; --erase wipes it.
@@ -28,6 +32,7 @@ REMOTE_VENV="~/esphome-venv"                          # venv with esphome==2026.
 LOCAL_DIR="$(cd "$(dirname "$0")/.." && pwd)"         # this repository
 LOCAL_OUT="$HOME/homekey-build"                       # where firmware.factory.bin is copied
 BAUD=460800
+DEFAULT_SUBS=()                                       # e.g. (-s door_lock_entity lock.front_door)
 LOCAL_SETTINGS="$(dirname "$0")/hk-build.local"
 # shellcheck source=/dev/null
 [[ -f "$LOCAL_SETTINGS" ]] && source "$LOCAL_SETTINGS"
@@ -36,8 +41,9 @@ LOCAL_SETTINGS="$(dirname "$0")/hk-build.local"
 mode=build
 erase=0
 port=""
+device=""
 yaml="homekey-test-revE-c3.yaml"
-subs=()
+subs=(${DEFAULT_SUBS[@]+"${DEFAULT_SUBS[@]}"})
 name_override=""
 
 while [[ $# -gt 0 ]]; do
@@ -48,8 +54,9 @@ while [[ $# -gt 0 ]]; do
     -l|--logs)  mode=logs ;;
     -e|--erase) erase=1 ;;
     -p|--port)  port="$2"; shift ;;
+    -d|--device) device="$2"; shift ;;
     -s)         subs+=(-s "$2" "$3"); [[ "$2" == name ]] && name_override="$3"; shift 2 ;;
-    -h|--help)  sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,23p' "$0"; exit 0 ;;
     *.yaml)     yaml="$1" ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -63,16 +70,29 @@ name=$(awk '/^substitutions:/{s=1;next} s&&/^[^ #]/{s=0} s&&/^  name:/{print $2;
 [[ -n "$name_override" ]] && name="$name_override"
 [[ -n "$name" ]] || { echo "Could not read 'name' under substitutions in $yaml" >&2; exit 1; }
 
+OTA_PORT=3232
+API_PORT=6053
+[[ -n "$device" ]] || device="$name.local"
+
 esphome_remote() {  # run esphome on linuxbuilder in the examples dir: esphome_remote <command> [args]
   local cmd=$1; shift
   local args=""
   if [[ -n "${subs[*]-}" ]]; then args=$(printf ' %q' "${subs[@]}"); fi
   args+=" $cmd"$(printf ' %q' "$@")
-  ssh -t "$BUILDER" "cd $REMOTE_DIR/examples && $REMOTE_VENV/bin/esphome$args"
+  ssh -t ${SSH_EXTRA[@]+"${SSH_EXTRA[@]}"} "$BUILDER" "cd $REMOTE_DIR/examples && $REMOTE_VENV/bin/esphome$args"
+}
+SSH_EXTRA=()
+
+via_mac() {  # forward the device's OTA and API ports from the build host through this Mac
+  SSH_EXTRA=(-o ExitOnForwardFailure=yes
+             -R "$OTA_PORT:$device:$OTA_PORT"
+             -R "$API_PORT:$device:$API_PORT")
 }
 
 if [[ "$mode" == logs ]]; then
-  esphome_remote logs "$yaml"
+  echo "==> Logs from $device (through this Mac)"
+  via_mac
+  esphome_remote logs "$yaml" --device 127.0.0.1
   exit 0
 fi
 
@@ -86,8 +106,11 @@ case "$mode" in
     esphome_remote compile "$yaml"
     ;;
   ota)
-    echo "==> Build and upload over Wi-Fi: $yaml"
-    esphome_remote run "$yaml" --no-logs
+    echo "==> Build $yaml"
+    esphome_remote compile "$yaml"
+    echo "==> Upload over Wi-Fi to $device (through this Mac)"
+    via_mac
+    esphome_remote upload "$yaml" --device 127.0.0.1
     ;;
   usb)
     echo "==> Build $yaml"

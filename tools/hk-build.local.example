@@ -3,3 +3,5 @@ BUILDER="user@buildhost"
 REMOTE_DIR="hap-esphome"
 REMOTE_VENV="~/esphome-venv"
 LOCAL_OUT="$HOME/homekey-build"
+# Substitutions added to every build, e.g. the real lock in Home Assistant:
+# DEFAULT_SUBS=(-s door_lock_entity lock.front_door)

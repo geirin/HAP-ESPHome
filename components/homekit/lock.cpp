@@ -493,13 +493,18 @@ void LockEntity::run_homekey() {
     }
     return;
   }
+  uint32_t nfc_ms = 0;  // time spent in APDU exchanges with the phone
   std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> exchange =
-      [](std::vector<uint8_t> &send, std::vector<uint8_t> &recv, bool ignoreLog) -> bool {
-    return nfc_ctx->exchange_apdu(send, recv);
+      [&nfc_ms](std::vector<uint8_t> &send, std::vector<uint8_t> &recv, bool ignoreLog) -> bool {
+    const uint32_t t = millis();
+    const bool res = nfc_ctx->exchange_apdu(send, recv);
+    nfc_ms += millis() - t;
+    return res;
   };
   const uint32_t start = millis();
   std::unique_lock<std::recursive_mutex> guard(readerDataMutex);
-  HKAuthenticationContext authCtx(exchange, readerData, savedHKdata);
+  HKAuthenticationContext authCtx(exchange, readerData, savedHKdata);  // generates the reader's ephemeral key
+  const uint32_t init_ms = millis() - start;
   auto authResult = authCtx.authenticate(KeyFlow(kFlowFAST));
   guard.unlock();
   lastDurationMs = millis() - start;
@@ -507,7 +512,9 @@ void LockEntity::run_homekey() {
   lastFlow = ok ? (int) std::get<2>(authResult) : (int) kFlowFailed;
   ok ? successCount++ : failCount++;
   if (ok) {
-    ESP_LOGI(TAG, "HomeKey authenticated (flow %s, %u ms)", hk_last_flow(), (unsigned) lastDurationMs);
+    ESP_LOGI(TAG, "HomeKey authenticated (flow %s, %u ms: ephemeral key %u, NFC %u, other %u)", hk_last_flow(),
+             (unsigned) lastDurationMs, (unsigned) init_ms, (unsigned) nfc_ms,
+             (unsigned) (lastDurationMs - init_ms - nfc_ms));
     for (auto &&t : triggers_onhk_) {
       t->process(hex_representation(std::get<0>(authResult)), hex_representation(std::get<1>(authResult)));
     }
