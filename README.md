@@ -15,24 +15,31 @@ HomeKit support for ESPHome-based ESP32 devices
 > - **Builds with ESPHome 2026.12** (ESP-IDF pinned to 5.5.6); deprecated ESPHome APIs replaced without changing HomeKit accessory IDs
 > - **Examples** for an ESP32-C3 / ESP32-C6 door reader that operates a Home Assistant lock through an automation, so the device needs no permission to perform Home Assistant actions: [examples/](examples/), [home-assistant/](home-assistant/)
 >
-> **Status:** HomeKit pairing, lock control and the failure cases are tested on hardware; the NFC part (HomeKey taps on the PN7161) is still to be tested.
->
-> ```yaml
-> external_components:
->   source: github://geirin/HAP-ESPHome@pn7161
->   refresh: 1d
-> ```
+> **Status:** tested on hardware (carrier board rev E, ESP32-C3, PN7161 on SPI): HomeKit pairing, lock control,
+> the failure cases, and HomeKey with iPhone and Apple Watch (Express and with Face ID; about 200 ms per tap,
+> one unlock per tap, bank cards rejected). Removing users and the reader from Apple Home is still to be tested.
+> See the [test checklist](PN7161.md#test-checklist).
 
 ## 1. Introduction
 
 This project aims to bring HomeKit support to ESP32 devices flashed with an ESPHome configuration that will enable you to directly control the device from the Apple Home app without anything else inbetween.
 
-Components can be imported like any other external components as follows:
+Components can be imported like any other external components. ESPHome then downloads the `pn7161`
+branch of this repository and checks for updates at most once a day:
 
 ```yaml
 external_components:
   source: github://geirin/HAP-ESPHome@pn7161
   refresh: 1d
+```
+
+With a local clone, point to its `components` folder instead, as the files in [examples/](examples/) do:
+
+```yaml
+external_components:
+  - source:
+      type: local
+      path: ../components
 ```
 
 See [Components](#3-components) for documentation.
