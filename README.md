@@ -17,8 +17,8 @@ HomeKit support for ESPHome-based ESP32 devices
 >
 > **Status:** tested on hardware (carrier board rev E, ESP32-C3, PN7161 on SPI): HomeKit pairing, lock control,
 > the failure cases, and HomeKey with iPhone and Apple Watch (Express and with Face ID; about 200 ms per tap,
-> one unlock per tap, bank cards rejected). Removing users and the reader from Apple Home is still to be tested.
-> See the [test checklist](PN7161.md#test-checklist).
+> one unlock per tap, bank cards rejected), guest access added and removed, and removing the reader from
+> Apple Home. See the [test checklist](PN7161.md#test-checklist).
 
 ## 1. Introduction
 
@@ -124,6 +124,10 @@ homekit_base:
   setup_code: '482-19-736'   # example; pick your own
   setup_id: "ES32"
 ```
+
+In Apple Home the accessories (lock, lights, ...) appear behind this bridge. To remove the device from
+Apple Home, remove the bridge; a bridged accessory cannot be removed on its own. When the last controller
+is removed, the HomeKey data on the reader is erased as well.
 
 #### 3.1.2. Factory reset
 
