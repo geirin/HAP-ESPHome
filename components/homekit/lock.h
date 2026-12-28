@@ -12,7 +12,9 @@
 #include "const.h"
 #include <HK_HomeKit.h>
 #include <hkAuthContext.h>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <esphome/components/homekey_reader/homekey_reader.h>
@@ -44,6 +46,13 @@ namespace esphome
       static std::recursive_mutex readerDataMutex;
       static int lastFlow;
       static uint32_t lastDurationMs;
+      // The reader's ephemeral key takes ~130 ms on an ESP32-C3 (no ECC hardware). An authentication
+      // context (and with it the key) is made in advance while idle, used for one tap only.
+      static std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> hkExchange;
+      static std::unique_ptr<HKAuthenticationContext> preparedCtx;
+      static std::atomic<bool> preparedStale;  // reader data changed since the context was made
+      static uint32_t nfcMs;
+      static void prepare_auth_ctx();
       static uint32_t successCount;
       static uint32_t failCount;
       std::vector<uint8_t> nfcSupportedConfBuffer{ 0x01, 0x01, 0x10, 0x02, 0x01, 0x10 };

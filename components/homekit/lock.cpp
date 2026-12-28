@@ -46,6 +46,16 @@ std::map<std::string, std::vector<uint8_t>> LockEntity::controllerIssuers;
 std::recursive_mutex LockEntity::readerDataMutex;
 int LockEntity::lastFlow = kFlowFailed;
 uint32_t LockEntity::lastDurationMs = 0;
+std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> LockEntity::hkExchange =
+    [](std::vector<uint8_t> &send, std::vector<uint8_t> &recv, bool ignoreLog) -> bool {
+  const uint32_t t = millis();
+  const bool res = nfc_ctx->exchange_apdu(send, recv);
+  nfcMs += millis() - t;
+  return res;
+};
+std::unique_ptr<HKAuthenticationContext> LockEntity::preparedCtx;
+std::atomic<bool> LockEntity::preparedStale{false};
+uint32_t LockEntity::nfcMs = 0;
 uint32_t LockEntity::successCount = 0;
 uint32_t LockEntity::failCount = 0;
 
@@ -110,6 +120,7 @@ void LockEntity::save_controller_map() {
 }
 
 void LockEntity::update_ecp() {
+  preparedStale = true;  // reader identifier may have changed
   if (nfc_ctx == nullptr) {
     return;
   }
@@ -320,7 +331,21 @@ int LockEntity::lock_write(hap_write_data_t write_data[], int count,
   return ret;
 }
 
+#ifdef USE_HOMEKEY
+void LockEntity::prepare_auth_ctx() {
+  std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
+  preparedStale = false;
+  preparedCtx.reset();
+  preparedCtx.reset(new HKAuthenticationContext(hkExchange, readerData, savedHKdata));
+}
+#endif
+
 void LockEntity::loop() {
+#ifdef USE_HOMEKEY
+  if (nfc_ctx != nullptr && (!preparedCtx || preparedStale)) {
+    prepare_auth_ctx();
+  }
+#endif
   int target = pendingTarget.exchange(-1);
   if (target == 0 || target == 1) {
     requestedTarget = target;
@@ -493,19 +518,17 @@ void LockEntity::run_homekey() {
     }
     return;
   }
-  uint32_t nfc_ms = 0;  // time spent in APDU exchanges with the phone
-  std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> exchange =
-      [&nfc_ms](std::vector<uint8_t> &send, std::vector<uint8_t> &recv, bool ignoreLog) -> bool {
-    const uint32_t t = millis();
-    const bool res = nfc_ctx->exchange_apdu(send, recv);
-    nfc_ms += millis() - t;
-    return res;
-  };
   const uint32_t start = millis();
   std::unique_lock<std::recursive_mutex> guard(readerDataMutex);
-  HKAuthenticationContext authCtx(exchange, readerData, savedHKdata);  // generates the reader's ephemeral key
-  const uint32_t init_ms = millis() - start;
-  auto authResult = authCtx.authenticate(KeyFlow(kFlowFAST));
+  uint32_t init_ms = 0;  // ephemeral key made during the tap (0 if it was prepared in advance)
+  if (!preparedCtx || preparedStale) {
+    prepare_auth_ctx();
+    init_ms = millis() - start;
+  }
+  std::unique_ptr<HKAuthenticationContext> authCtx = std::move(preparedCtx);  // one tap only
+  nfcMs = 0;
+  auto authResult = authCtx->authenticate(KeyFlow(kFlowFAST));
+  authCtx.reset();
   guard.unlock();
   lastDurationMs = millis() - start;
   const bool ok = std::get<0>(authResult).size() > 0 && std::get<2>(authResult) != kFlowFailed;
@@ -513,8 +536,8 @@ void LockEntity::run_homekey() {
   ok ? successCount++ : failCount++;
   if (ok) {
     ESP_LOGI(TAG, "HomeKey authenticated (flow %s, %u ms: ephemeral key %u, NFC %u, other %u)", hk_last_flow(),
-             (unsigned) lastDurationMs, (unsigned) init_ms, (unsigned) nfc_ms,
-             (unsigned) (lastDurationMs - init_ms - nfc_ms));
+             (unsigned) lastDurationMs, (unsigned) init_ms, (unsigned) nfcMs,
+             (unsigned) (lastDurationMs - init_ms - nfcMs));
     for (auto &&t : triggers_onhk_) {
       t->process(hex_representation(std::get<0>(authResult)), hex_representation(std::get<1>(authResult)));
     }

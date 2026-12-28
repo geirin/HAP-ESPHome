@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the HomeKey reader on linuxbuilder and flash it from this Mac.
+# Build the HomeKey reader on a Linux build host and flash it from this Mac.
 #
 #   tools/hk-build.sh [options] [yaml]
 #
@@ -9,6 +9,7 @@
 #   -o, --ota       build and upload over Wi-Fi
 #   -l, --logs      show the device log over Wi-Fi, no build
 #   -d, --device H  device address for --ota/--logs (default: <name>.local)
+#   -f, --force     build/upload even if nothing changed since the last upload
 #   -e, --erase     with --usb: erase the whole flash first (first flash of a board)
 #   -p, --port DEV  serial port (default: the only /dev/cu.usbmodem*)
 #   -s KEY VALUE    substitution passed to esphome (repeatable), e.g.
@@ -16,6 +17,9 @@
 #
 # --ota and --logs run esphome on the build host, but the connection to the device goes through
 # this Mac (ssh -R), so the build host does not need to reach the device and secrets.yaml stays there.
+#
+# --ota and --usb are skipped when components/, examples/ and the options are unchanged since the
+# last successful upload of the same yaml (secrets.yaml on the build host is not checked: use -f).
 #
 # --usb writes firmware.factory.bin at 0x0 (bootloader, partition table, app). NVS is not
 # touched, so the HomeKit pairing survives; --erase wipes it.
@@ -42,6 +46,7 @@ mode=build
 erase=0
 port=""
 device=""
+force=0
 yaml="homekey-test-revE-c3.yaml"
 subs=(${DEFAULT_SUBS[@]+"${DEFAULT_SUBS[@]}"})
 name_override=""
@@ -55,8 +60,9 @@ while [[ $# -gt 0 ]]; do
     -e|--erase) erase=1 ;;
     -p|--port)  port="$2"; shift ;;
     -d|--device) device="$2"; shift ;;
+    -f|--force) force=1 ;;
     -s)         subs+=(-s "$2" "$3"); [[ "$2" == name ]] && name_override="$3"; shift 2 ;;
-    -h|--help)  sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,27p' "$0"; exit 0 ;;
     *.yaml)     yaml="$1" ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -74,7 +80,7 @@ OTA_PORT=3232
 API_PORT=6053
 [[ -n "$device" ]] || device="$name.local"
 
-esphome_remote() {  # run esphome on linuxbuilder in the examples dir: esphome_remote <command> [args]
+esphome_remote() {  # run esphome on the build host in the examples dir: esphome_remote <command> [args]
   local cmd=$1; shift
   local args=""
   if [[ -n "${subs[*]-}" ]]; then args=$(printf ' %q' "${subs[@]}"); fi
@@ -88,6 +94,25 @@ via_mac() {  # forward the device's OTA and API ports from the build host throug
              -R "$OTA_PORT:$device:$OTA_PORT"
              -R "$API_PORT:$device:$API_PORT")
 }
+
+# --- skip when nothing changed since the last upload -------------------------------------
+state_file="$LOCAL_OUT/.last-upload-$name"
+source_hash() {
+  {
+    printf '%s\n' "$yaml" ${subs[@]+"${subs[@]}"}
+    (cd "$LOCAL_DIR" && find components examples -type f -not -path '*/.esphome/*' -not -name 'secrets.yaml' \
+       -not -name '.DS_Store' | LC_ALL=C sort | xargs shasum)
+  } | shasum | cut -d' ' -f1
+}
+if [[ "$mode" == ota || "$mode" == usb ]]; then
+  current_hash=$(source_hash)
+  if [[ $force -eq 0 && -f "$state_file" && "$(cat "$state_file")" == "$current_hash" ]]; then
+    echo "Nothing changed since the last upload of $yaml; not building. Use -f to force, -l for logs."
+    exit 0
+  fi
+fi
+mark_uploaded() { mkdir -p "$LOCAL_OUT"; echo "$current_hash" > "$state_file"; }
+# -------------------------------------------------------------------------------------------
 
 if [[ "$mode" == logs ]]; then
   echo "==> Logs from $device (through this Mac)"
@@ -111,6 +136,7 @@ case "$mode" in
     echo "==> Upload over Wi-Fi to $device (through this Mac)"
     via_mac
     esphome_remote upload "$yaml" --device 127.0.0.1
+    mark_uploaded
     ;;
   usb)
     echo "==> Build $yaml"
@@ -131,6 +157,7 @@ case "$mode" in
     echo "==> Flash $port"
     # chip type is detected, so this also works for the C6
     python3 -m esptool -p "$port" -b "$BAUD" write_flash 0x0 "$LOCAL_OUT/$name.factory.bin"
+    mark_uploaded
     echo "==> Done. Log over USB: python3 -m serial.tools.miniterm --raw --exit-char 24 $port 115200"
     ;;
 esac
