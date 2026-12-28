@@ -36,10 +36,9 @@ static constexpr uint32_t NFCC_STATE_TIMEOUT = 1000;
 static constexpr uint16_t ISO_DEP_APDU_TIMEOUT = 1500;
 // HomeKey / ISO-DEP: interval between presence checks while waiting for the target to leave the field
 static constexpr uint32_t ISO_DEP_PRESENCE_INTERVAL = 100;
-// HomeKey / ISO-DEP: give up waiting for the target to leave after this long
-static constexpr uint32_t ISO_DEP_REMOVAL_TIMEOUT = 10000;
-// HomeKey / ISO-DEP: pause before polling again if the NFCC does not support presence checks
-static constexpr uint32_t ISO_DEP_REMOVAL_FALLBACK_DELAY = 1500;
+// HomeKey / ISO-DEP: while the presence check keeps confirming the target, wait for as long as it stays
+// (a phone left on the reader must not unlock again). Poll again only if no confirmation came for this long.
+static constexpr uint32_t ISO_DEP_PRESENCE_STALE = 2000;
 // NXP proprietary: RF_ISO_DEP_NAK_PRESENCE (GID RF), command, response and notification
 static constexpr uint8_t RF_ISO_DEP_NAK_PRESENCE_OID = 0x10;
 // NXP proprietary: CORE_SET_CONFIG tag for the PN7161 ECP frame (UM11495)
@@ -362,6 +361,8 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   uint32_t last_nci_state_change_{0};
   uint32_t tag_ttl_{250};
   uint32_t iso_dep_removal_start_{0};
+  uint32_t iso_dep_last_present_{0};  // last time the presence check confirmed the target
+  uint32_t iso_dep_present_count_{0};  // presence confirmations since the transaction (for the log)
   uint32_t last_health_check_{0};
   uint32_t iso_dep_last_presence_check_{0};
 
@@ -381,7 +382,6 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   bool polling_enabled_{true};
   bool ecp_pending_{false};
   bool iso_dep_active_{false};
-  bool iso_dep_presence_supported_{true};
   bool nfcc_healthy_{false};
   bool defer_rf_notifications_{false};
   bool has_deferred_ntf_{false};

@@ -1304,6 +1304,8 @@ bool PN71xx::handle_iso_dep_target_(nfc::NciMessage &rx) {
   }
   // wait until the target has left the field, so one tap gives one transaction
   this->iso_dep_removal_start_ = millis();
+  this->iso_dep_last_present_ = this->iso_dep_removal_start_;
+  this->iso_dep_present_count_ = 0;
   this->iso_dep_last_presence_check_ = 0;
   this->nci_fsm_set_state_(NCIState::ISO_DEP_WAIT_REMOVAL);
   return true;
@@ -1318,19 +1320,6 @@ void PN71xx::iso_dep_release_() {
 void PN71xx::iso_dep_wait_removal_step_() {
   const uint32_t now = millis();
 
-  if (now - this->iso_dep_removal_start_ > ISO_DEP_REMOVAL_TIMEOUT) {
-    ESP_LOGW(TAG, "Target still in the field after %u ms; polling again", (unsigned) ISO_DEP_REMOVAL_TIMEOUT);
-    this->iso_dep_release_();
-    return;
-  }
-
-  if (!this->iso_dep_presence_supported_) {
-    if (now - this->iso_dep_removal_start_ > ISO_DEP_REMOVAL_FALLBACK_DELAY) {
-      this->iso_dep_release_();
-    }
-    return;
-  }
-
   // handle notifications: presence check results and deactivation
   while (this->irq_pin_->digital_read()) {
     nfc::NciMessage rx;
@@ -1340,11 +1329,14 @@ void PN71xx::iso_dep_wait_removal_step_() {
     if (rx.message_type_is(nfc::NCI_PKT_MT_CTRL_NOTIFICATION) && rx.gid_is(nfc::RF_GID)) {
       if (rx.oid_is(RF_ISO_DEP_NAK_PRESENCE_OID)) {
         if (rx.get_simple_status_response() != nfc::STATUS_OK) {
-          ESP_LOGD(TAG, "Target left the field");
+          ESP_LOGD(TAG, "Target left the field after %u ms (%u presence confirmations)",
+                   (unsigned) (millis() - this->iso_dep_removal_start_), (unsigned) this->iso_dep_present_count_);
           this->iso_dep_release_();
           return;
         }
-        continue;  // still present
+        this->iso_dep_last_present_ = millis();  // still present
+        this->iso_dep_present_count_++;
+        continue;
       }
       if (rx.oid_is(nfc::RF_DEACTIVATE_OID)) {
         ESP_LOGD(TAG, "Target deactivated");
@@ -1357,6 +1349,13 @@ void PN71xx::iso_dep_wait_removal_step_() {
     ESP_LOGV(TAG, "Ignored while waiting for removal: %s", nfc::format_bytes_to(buf, rx.get_message()));
   }
 
+  if (millis() - this->iso_dep_last_present_ > ISO_DEP_PRESENCE_STALE) {
+    ESP_LOGW(TAG, "No presence confirmation for %u ms (%u so far); polling again", (unsigned) ISO_DEP_PRESENCE_STALE,
+             (unsigned) this->iso_dep_present_count_);
+    this->iso_dep_release_();
+    return;
+  }
+
   if (now - this->iso_dep_last_presence_check_ < ISO_DEP_PRESENCE_INTERVAL) {
     return;
   }
@@ -1365,10 +1364,9 @@ void PN71xx::iso_dep_wait_removal_step_() {
   nfc::NciMessage rx;
   nfc::NciMessage tx(nfc::NCI_PKT_MT_CTRL_COMMAND, nfc::RF_GID, RF_ISO_DEP_NAK_PRESENCE_OID);
   if (this->transceive_(tx, rx) != nfc::STATUS_OK) {
-    // the response may also be lost if the target left at that moment; fall back to a fixed delay
-    ESP_LOGW(TAG, "Presence check not supported or failed; using a fixed delay instead");
-    this->iso_dep_presence_supported_ = false;
-    this->iso_dep_removal_start_ = now;
+    // usually the target left at that moment; if not, the next poll finds it again
+    ESP_LOGD(TAG, "Presence check failed; assuming the target left");
+    this->iso_dep_release_();
   }
 }
 
