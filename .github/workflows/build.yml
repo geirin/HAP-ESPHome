@@ -1,0 +1,65 @@
+# Compiles the reader configurations and the build tests, so a change here or in ESPHome or a
+# dependency that breaks the build shows up before a reader is updated.
+name: Build
+
+on:
+  push:
+    branches: [pn7161, ddk]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # weekly: some dependencies are fetched from git branches and can change on their own
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESPHOME_VERSION: "2026.12.2"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - examples/homekey-reader-revE-c3.yaml
+          - examples/homekey-reader-revF-c6.yaml
+          - examples/homekey-test-revE-c3.yaml
+          - tests/pn532-c3.yaml
+          - tests/entities-c3.yaml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # ESP-IDF and its tools, shared by all configurations
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/esphome
+            ~/.cache/pip
+          key: esphome-${{ env.ESPHOME_VERSION }}-${{ runner.os }}
+
+      - name: Install ESPHome
+        run: pip install "esphome==${ESPHOME_VERSION}"
+
+      - name: Dummy secrets
+        run: |
+          cat > examples/secrets.yaml <<EOF
+          wifi_ssid: "ci"
+          wifi_password: "ci-password"
+          api_key: "$(openssl rand -base64 32)"
+          homekit_setup_code: "482-19-736"
+          EOF
+
+      - name: Compile ${{ matrix.config }}
+        run: esphome compile "${{ matrix.config }}"
