@@ -1,0 +1,44 @@
+# "Door left unlocked": a sensor that opens when the door lock has been unlocked for longer than
+# "Unlocked alert after" (minutes, set in Home Assistant, kept across restarts). It is shown in
+# Apple Home as a contact sensor; each person turns on notifications for it in the Home app
+# (they are off by default). Included by the reader YAML files with:
+#   packages:
+#     unlocked_alert: !include homekey-unlocked-alert.yaml
+# Expects the lock shown in Apple Home to have id: door_lock.
+
+number:
+  - platform: template
+    id: unlocked_alert_minutes
+    name: Unlocked alert after
+    icon: mdi:timer-lock-open-outline
+    entity_category: config
+    unit_of_measurement: min
+    mode: box
+    min_value: 1
+    max_value: 120
+    step: 1
+    initial_value: 5
+    optimistic: true
+    restore_value: true
+
+binary_sensor:
+  - platform: template
+    id: door_left_unlocked
+    name: Door left unlocked
+    device_class: opening
+    lambda: |-
+      static uint32_t unlocked_since = 0;
+      if (id(door_lock).state != lock::LOCK_STATE_UNLOCKED) {
+        unlocked_since = 0;
+        return false;
+      }
+      if (unlocked_since == 0)
+        unlocked_since = millis() | 1;  // never 0 while unlocked
+      float minutes = id(unlocked_alert_minutes).state;
+      if (std::isnan(minutes))
+        minutes = 5;
+      return millis() - unlocked_since >= (uint32_t) (minutes * 60000.0f);
+
+homekit:
+  binary_sensor:
+    - id: door_left_unlocked

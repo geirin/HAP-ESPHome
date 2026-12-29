@@ -57,6 +57,7 @@ See [Components](#3-components) for documentation.
 | Sensor | Temperature, Humidity, Illuminance, Air Quality, CO2, CO, PM10, PM2.5 | `device_class` property has to be declared with the sensor type as per HASS [docs](https://www.home-assistant.io/integrations/sensor/#device-class) |
 | Fan    | On/Off                                                                |                                                                                                                                                     |
 | Climate | Heating/cooling mode, Current/Target temperature, Current/Target humidity | Humidity only if the climate entity supports it                                                                                                  |
+| Binary sensor | Contact, Motion, Occupancy, Leak, Smoke, Carbon monoxide | Service chosen by `device_class` (motion, occupancy/presence, moisture, smoke, carbon_monoxide/gas); anything else is a contact sensor. Apple Home can notify on each |
 
 ## 2. Prerequisites
 
@@ -81,7 +82,7 @@ esp32:
 | Component | Purpose |
 |-----------|---------|
 | `homekit_base` | HomeKit core: pairing, setup code, the bridge accessory |
-| `homekit` | The accessories (lights, locks, switches, sensors, fans, climate) and HomeKey |
+| `homekit` | The accessories (lights, locks, switches, sensors, binary sensors, fans, climate) and HomeKey |
 | `homekey_reader` | Interface between the HomeKey logic and an NFC reader; loaded automatically |
 | `pn71xx` | ESPHome's PN7160/PN7161 core with Express mode (ECP) and APDU exchange added; replaces ESPHome's own and is used by ESPHome's `pn7160_spi` / `pn7160_i2c` |
 | `pn532`, `pn532_spi` | ESPHome's PN532 components, slightly modified for HomeKey |
@@ -279,6 +280,17 @@ All entity types are optional; list the ones that should appear in Apple Home. A
   homekit:
     climate:
       - id: my_thermostat
+  ```
+
+- **binary_sensor** (Optional): Array of Binary Sensor entities
+  - **id** (Required, [Binary Sensor](https://esphome.io/components/binary_sensor/)): Id of the binary sensor entity
+  - **meta** (Optional): Accessory information, as for the other entity types
+
+  Example:
+  ```yaml
+  homekit:
+    binary_sensor:
+      - id: front_door_contact
   ```
 
 ## 4. HomeKey

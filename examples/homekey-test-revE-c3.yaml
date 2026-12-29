@@ -36,6 +36,7 @@ external_components:
 
 packages:
   diagnostics: !include homekey-diagnostics.yaml
+  unlocked_alert: !include homekey-unlocked-alert.yaml
 
 logger:
   level: DEBUG

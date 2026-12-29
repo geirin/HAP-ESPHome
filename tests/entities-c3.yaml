@@ -1,4 +1,4 @@
-# Build test: the other HomeKit entity types (light, switch, fan, climate, sensor)
+# Build test: the other HomeKit entity types (light, switch, fan, climate, sensor, binary sensor)
 esphome:
   name: hap-entities
 esp32:
@@ -68,3 +68,15 @@ homekit:
     - id: temp1
   climate:
     - id: climate1
+  binary_sensor:
+    - id: contact1
+    - id: motion1
+binary_sensor:
+  - platform: template
+    id: contact1
+    name: Contact
+    device_class: door
+  - platform: template
+    id: motion1
+    name: Motion
+    device_class: motion

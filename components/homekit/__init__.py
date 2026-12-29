@@ -1,7 +1,7 @@
 from esphome import automation
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import mdns, wifi, light, lock, sensor, switch, climate, homekey_reader, fan, esp32
+from esphome.components import mdns, wifi, light, lock, sensor, switch, climate, homekey_reader, fan, esp32, binary_sensor
 from esphome.const import PLATFORM_ESP32, CONF_ID, CONF_TRIGGER_ID
 from esphome.core import ID, Lambda
 from esphome.components.esp32 import add_idf_component, add_idf_sdkconfig_option
@@ -23,6 +23,7 @@ SwitchEntity = homekit_ns.class_('SwitchEntity')
 LockEntity = homekit_ns.class_('LockEntity')
 FanEntity = homekit_ns.class_('FanEntity')
 ClimateEntity = homekit_ns.class_('ClimateEntity')
+BinarySensorEntity = homekit_ns.class_('BinarySensorEntity')
 OnHkSuccessTrigger = homekit_ns.class_(
     "HKAuthTrigger", automation.Trigger.template(cg.std_string, cg.std_string)
 )
@@ -76,6 +77,7 @@ CONFIG_SCHEMA = cv.All(cv.Schema({
     cv.Optional("fan"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(fan.Fan), cv.Optional("meta") : ACCESSORY_INFORMATION}),
     cv.Optional("switch"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(switch.Switch), cv.Optional("meta") : ACCESSORY_INFORMATION}),
     cv.Optional("climate"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(climate.Climate), cv.Optional("meta") : ACCESSORY_INFORMATION}),
+    cv.Optional("binary_sensor"):  cv.ensure_list({cv.Required(CONF_ID): cv.use_id(binary_sensor.BinarySensor), cv.Optional("meta") : ACCESSORY_INFORMATION}),
 }).extend(cv.COMPONENT_SCHEMA),
 cv.only_on_esp32)
 
@@ -149,6 +151,14 @@ async def to_code(config):
                 for m in l["meta"]:
                     info_temp.append([ACC_INFO[m], l["meta"][m]])
                 cg.add(switch_entity.setInfo(info_temp))
+    if "binary_sensor" in config:
+        for l in config["binary_sensor"]:
+            bs_entity = cg.Pvariable(ID(f"{l['id'].id}_hk_binary_sensor_entity", type=BinarySensorEntity), var.add_binary_sensor(await cg.get_variable(l['id'])))
+            if "meta" in l:
+                info_temp = []
+                for m in l["meta"]:
+                    info_temp.append([ACC_INFO[m], l["meta"][m]])
+                cg.add(bs_entity.setInfo(info_temp))
     if "climate" in config:
         for l in config["climate"]:
             climate_entity = cg.Pvariable(ID(f"{l['id'].id}_hk_climate_entity", type=ClimateEntity), var.add_climate(await cg.get_variable(l['id'])))
