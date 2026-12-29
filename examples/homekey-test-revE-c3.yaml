@@ -13,6 +13,10 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   min_version: 2026.12.0
+  # Shown as manufacturer and model on the device page in Home Assistant (instead of the board)
+  project:
+    name: geirin.HomeKey Test Reader rev E
+    version: "2026.12.29"
 
 esp32:
   board: esp32-c3-devkitm-1
