@@ -15,7 +15,16 @@ if [[ -z "${DDK_DIR:-}" ]]; then
     git -C "$DDK_DIR" checkout -q FETCH_HEAD
   fi
 fi
-g++ -std=c++20 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+extra=()
+# macOS: after some updates, clang looks for libc++ in the command line tools' own include folder,
+# which is left incomplete, instead of in the SDK; point it at the SDK's copy
+if [[ "$(uname)" == Darwin ]]; then
+  sdk="${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null || true)}"
+  if [[ -n "$sdk" && -d "$sdk/usr/include/c++/v1" ]]; then
+    extra=(-isysroot "$sdk" -nostdinc++ -isystem "$sdk/usr/include/c++/v1")
+  fi
+fi
+c++ -std=c++20 ${extra[@]+"${extra[@]}"} -Wall -Wextra -Wno-mismatched-tags -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
   -I "$here/stubs" -I "$repo/components/homekit" -I "$DDK_DIR/include" \
   "$here/test_hk_store.cpp" "$repo/components/homekit/hk_store.cpp" -o "$out/test_hk_store"
 "$out/test_hk_store"
