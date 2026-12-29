@@ -20,6 +20,7 @@ sensor:
     name: HomeKey issuers
     icon: mdi:account-key
     entity_category: diagnostic
+    state_class: measurement
     accuracy_decimals: 0
     update_interval: 30s
     lambda: return homekit::LockEntity::hk_issuer_count();
@@ -27,6 +28,7 @@ sensor:
     name: HomeKey endpoints
     icon: mdi:cellphone-key
     entity_category: diagnostic
+    state_class: measurement
     accuracy_decimals: 0
     update_interval: 30s
     lambda: return homekit::LockEntity::hk_endpoint_count();
@@ -34,6 +36,7 @@ sensor:
     name: HomeKit controllers
     icon: mdi:home-account
     entity_category: diagnostic
+    state_class: measurement
     accuracy_decimals: 0
     update_interval: 30s
     lambda: return homekit::LockEntity::hk_paired_controllers();

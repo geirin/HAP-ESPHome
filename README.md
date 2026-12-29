@@ -1,6 +1,6 @@
 <img src="https://github.com/user-attachments/assets/9939edca-202c-4794-aff1-b6f3d7962eb0" width="128" height="128">
 
-# HAP-ESPHome
+# HAP-ESPHome [![Build](https://github.com/geirin/HAP-ESPHome/actions/workflows/build.yml/badge.svg?branch=pn7161)](https://github.com/geirin/HAP-ESPHome/actions/workflows/build.yml)
 
 HomeKit support for ESPHome-based ESP32 devices
 
