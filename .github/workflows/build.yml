@@ -31,6 +31,7 @@ jobs:
         config:
           - examples/homekey-reader-revE-c3.yaml
           - examples/homekey-reader-revF-c6.yaml
+          - examples/homekey-reader-revG-c6.yaml
           - examples/homekey-test-revE-c3.yaml
           - tests/pn532-c3.yaml
           - tests/entities-c3.yaml
