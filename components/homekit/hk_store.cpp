@@ -62,32 +62,42 @@ void HKCredentialStore::begin(nvs_handle handle) {
   load_();
 }
 
-void HKCredentialStore::load_() {
-  identity_ = {};
-  issuers_.clear();
-  size_t len = 0;
-  if (nvs_get_blob(handle_, NVS_KEY_READER_DATA, nullptr, &len) != ESP_OK || len == 0) {
-    ESP_LOGD(TAG, "No HomeKey reader data in NVS");
-    return;
-  }
-  std::vector<uint8_t> buf(len);
-  if (nvs_get_blob(handle_, NVS_KEY_READER_DATA, buf.data(), &len) != ESP_OK) {
-    ESP_LOGE(TAG, "Could not read HomeKey reader data from NVS");
-    return;
-  }
+std::vector<uint8_t> HKCredentialStore::encode(const ddk::ReaderIdentity &identity,
+                                               const std::vector<ddk::Issuer> &issuers) {
+  msgpack::Writer w;
+  w.map(6);
+  w.str("group_identifier");
+  w.bytes(identity.group_identifier);
+  w.str("issuers");
+  w.array(issuers.size());
+  for (const auto &i : issuers)
+    write_issuer(w, i);
+  w.str("reader_key_x");
+  w.bytes(identity.public_key_x);
+  w.str("reader_private_key");
+  w.bytes(identity.private_key);
+  w.str("reader_public_key");
+  w.bytes(identity.public_key);
+  w.str("unique_identifier");
+  w.bytes(identity.sub_identifier);
+  return std::move(w.buf);
+}
+
+bool HKCredentialStore::decode(const uint8_t *data, size_t len, ddk::ReaderIdentity &identity,
+                               std::vector<ddk::Issuer> &issuers) {
+  identity = {};
+  issuers.clear();
   msgpack::Value root;
-  if (!msgpack::Reader(buf.data(), buf.size()).read(root) || root.type != msgpack::Value::MAP) {
-    ESP_LOGE(TAG, "HomeKey reader data in NVS is invalid; starting without it");
-    return;
-  }
-  identity_.private_key = field_bytes(root, "reader_private_key");
-  identity_.public_key = field_bytes(root, "reader_public_key");
-  identity_.public_key_x = field_bytes(root, "reader_key_x");
-  identity_.group_identifier = field_bytes(root, "group_identifier");
-  identity_.sub_identifier = field_bytes(root, "unique_identifier");
-  const msgpack::Value *issuers = root.get("issuers");
-  if (issuers != nullptr && issuers->type == msgpack::Value::ARRAY) {
-    for (const auto &iv : issuers->arr) {
+  if (!msgpack::Reader(data, len).read(root) || root.type != msgpack::Value::MAP)
+    return false;
+  identity.private_key = field_bytes(root, "reader_private_key");
+  identity.public_key = field_bytes(root, "reader_public_key");
+  identity.public_key_x = field_bytes(root, "reader_key_x");
+  identity.group_identifier = field_bytes(root, "group_identifier");
+  identity.sub_identifier = field_bytes(root, "unique_identifier");
+  const msgpack::Value *iss = root.get("issuers");
+  if (iss != nullptr && iss->type == msgpack::Value::ARRAY) {
+    for (const auto &iv : iss->arr) {
       if (iv.type != msgpack::Value::MAP)
         continue;
       ddk::Issuer issuer;
@@ -112,36 +122,41 @@ void HKCredentialStore::load_() {
         }
       }
       if (!issuer.id.empty())
-        issuers_.push_back(std::move(issuer));
+        issuers.push_back(std::move(issuer));
     }
+  }
+  return true;
+}
+
+void HKCredentialStore::load_() {
+  identity_ = {};
+  issuers_.clear();
+  size_t len = 0;
+  if (nvs_get_blob(handle_, NVS_KEY_READER_DATA, nullptr, &len) != ESP_OK || len == 0) {
+    ESP_LOGD(TAG, "No HomeKey reader data in NVS");
+    return;
+  }
+  std::vector<uint8_t> buf(len);
+  if (nvs_get_blob(handle_, NVS_KEY_READER_DATA, buf.data(), &len) != ESP_OK) {
+    ESP_LOGE(TAG, "Could not read HomeKey reader data from NVS");
+    return;
+  }
+  if (!decode(buf.data(), buf.size(), identity_, issuers_)) {
+    ESP_LOGE(TAG, "HomeKey reader data in NVS is invalid; starting without it");
+    return;
   }
   ESP_LOGD(TAG, "Loaded HomeKey reader data: %s, %d issuers", identity_.private_key.empty() ? "no reader key" : "reader key",
            (int) issuers_.size());
 }
 
 void HKCredentialStore::save() {
-  msgpack::Writer w;
-  w.map(6);
-  w.str("group_identifier");
-  w.bytes(identity_.group_identifier);
-  w.str("issuers");
-  w.array(issuers_.size());
-  for (const auto &i : issuers_)
-    write_issuer(w, i);
-  w.str("reader_key_x");
-  w.bytes(identity_.public_key_x);
-  w.str("reader_private_key");
-  w.bytes(identity_.private_key);
-  w.str("reader_public_key");
-  w.bytes(identity_.public_key);
-  w.str("unique_identifier");
-  w.bytes(identity_.sub_identifier);
-  esp_err_t set = nvs_set_blob(handle_, NVS_KEY_READER_DATA, w.buf.data(), w.buf.size());
+  std::vector<uint8_t> buf = encode(identity_, issuers_);
+  esp_err_t set = nvs_set_blob(handle_, NVS_KEY_READER_DATA, buf.data(), buf.size());
   esp_err_t commit = nvs_commit(handle_);
   if (set != ESP_OK || commit != ESP_OK) {
     ESP_LOGE(TAG, "Saving HomeKey reader data failed: %s / %s", esp_err_to_name(set), esp_err_to_name(commit));
   } else {
-    ESP_LOGD(TAG, "HomeKey reader data saved (%d bytes)", (int) w.buf.size());
+    ESP_LOGD(TAG, "HomeKey reader data saved (%d bytes)", (int) buf.size());
   }
 }
 

@@ -1,5 +1,5 @@
-# Compiles the reader configurations and the build tests, so a change here or in ESPHome or a
-# dependency that breaks the build shows up before a reader is updated.
+# Compiles the reader configurations and the build tests, and runs the host tests, so a change
+# here or in ESPHome or a dependency that breaks something shows up before a reader is updated.
 name: Build
 
 on:
@@ -63,3 +63,12 @@ jobs:
 
       - name: Compile ${{ matrix.config }}
         run: esphome compile "${{ matrix.config }}"
+
+  # Tests that run on the PC: the HomeKey reader data layout in NVS (tests/host)
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tests
+        run: bash tests/host/run.sh

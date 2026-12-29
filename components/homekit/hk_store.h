@@ -35,6 +35,10 @@ class HKCredentialStore : public ddk::CredentialStore {
   /// Forgets everything and removes it from NVS
   void erase_all();
 
+  /// The NVS layout (MessagePack), as HK-HomeKit-Lib wrote it; separate so it can be tested on a PC
+  static std::vector<uint8_t> encode(const ddk::ReaderIdentity &identity, const std::vector<ddk::Issuer> &issuers);
+  static bool decode(const uint8_t *data, size_t len, ddk::ReaderIdentity &identity, std::vector<ddk::Issuer> &issuers);
+
  private:
   void load_();
   nvs_handle handle_{0};
