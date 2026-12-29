@@ -61,8 +61,7 @@ See [Components](#3-components) for documentation.
 ## 2. Prerequisites
 
 ESPHome 2026.12 or newer with the ESP-IDF framework, pinned to ESP-IDF 5.5.6. ESPHome 2026.12 uses
-ESP-IDF 6.1 by default, which ships mbedTLS 4; the HomeKit SDK and the HomeKey library still use the
-mbedTLS 3 API.
+ESP-IDF 6.1 by default, which ships mbedTLS 4; the HomeKit SDK still uses the mbedTLS 3 API.
 
 ```yaml
 esp32:

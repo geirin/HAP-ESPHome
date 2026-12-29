@@ -5,8 +5,17 @@
 #include <esphome/core/alloc_helpers.h>  // format_hex_pretty()
 #endif
 #include <algorithm>
+#include <iomanip>
+#include <map>
+#include <sstream>
 #include <mbedtls/sha1.h>
 #include <mbedtls/sha256.h>
+#ifdef USE_HOMEKEY
+#include <ddk/homekey/ProfileFactory.h>
+#include <ddk/session/AuthOutcome.h>
+#include <ddk/session/Profile.h>
+#include "hk_msgpack.h"
+#endif
 
 namespace esphome {
 namespace homekit {
@@ -39,27 +48,25 @@ inline std::vector<uint8_t> getHashIdentifier(const uint8_t *key, size_t len,
 }
 }  // namespace hk_compat
 #ifdef USE_HOMEKEY
-readerData_t LockEntity::readerData;
+HKCredentialStore LockEntity::hkStore;
 nvs_handle LockEntity::savedHKdata;
 homekey_reader::HomeKeyReader *LockEntity::nfc_ctx = nullptr;
 std::map<std::string, std::vector<uint8_t>> LockEntity::controllerIssuers;
 std::recursive_mutex LockEntity::readerDataMutex;
-int LockEntity::lastFlow = kFlowFailed;
+int LockEntity::lastFlow = ddk::kFlowFailed;
 uint32_t LockEntity::lastDurationMs = 0;
-std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> LockEntity::hkExchange =
-    [](std::vector<uint8_t> &send, std::vector<uint8_t> &recv, bool ignoreLog) -> bool {
+ddk::NfcChannel::Callback LockEntity::hkExchange = [](std::vector<uint8_t> &send, std::vector<uint8_t> &recv) -> bool {
   const uint32_t t = millis();
   const bool res = nfc_ctx->exchange_apdu(send, recv);
   nfcMs += millis() - t;
   return res;
 };
-std::unique_ptr<HKAuthenticationContext> LockEntity::preparedCtx;
+std::unique_ptr<ddk::Session> LockEntity::preparedSession;
 std::atomic<bool> LockEntity::preparedStale{false};
 uint32_t LockEntity::nfcMs = 0;
 uint32_t LockEntity::successCount = 0;
 uint32_t LockEntity::failCount = 0;
 
-static constexpr const char *NVS_KEY_READER_DATA = "READERDATA";
 static constexpr const char *NVS_KEY_CONTROLLERS = "CTRLISSUERS";
 // First 8 bytes of the ECP frame for HomeKey; the reader group identifier and a CRC16-A follow
 static const uint8_t ECP_HEADER[] = {0x6A, 0x02, 0xCB, 0x02, 0x06, 0x02, 0x11, 0x00};
@@ -79,13 +86,6 @@ static void crc16a(const unsigned char *data, unsigned int size, unsigned char *
   result[1] = static_cast<unsigned char>((w_crc >> 8) & 0xFF);
 }
 
-void LockEntity::save_reader_data() {
-  std::vector<uint8_t> data = nlohmann::json::to_msgpack(readerData);
-  esp_err_t set_nvs = nvs_set_blob(savedHKdata, NVS_KEY_READER_DATA, data.data(), data.size());
-  esp_err_t commit_nvs = nvs_commit(savedHKdata);
-  LOG(D, "Reader data saved: %s / %s", esp_err_to_name(set_nvs), esp_err_to_name(commit_nvs));
-}
-
 void LockEntity::load_controller_map() {
   controllerIssuers.clear();
   size_t len = 0;
@@ -96,26 +96,28 @@ void LockEntity::load_controller_map() {
   if (nvs_get_blob(savedHKdata, NVS_KEY_CONTROLLERS, buf.data(), &len) != ESP_OK) {
     return;
   }
-  nlohmann::json data = nlohmann::json::from_msgpack(buf, true, false);
-  if (data.is_discarded() || !data.is_object()) {
+  msgpack::Value data;
+  if (!msgpack::Reader(buf.data(), buf.size()).read(data) || data.type != msgpack::Value::MAP) {
     LOG(W, "Controller map in NVS is invalid; ignoring it");
     return;
   }
-  for (auto it = data.begin(); it != data.end(); ++it) {
-    if (it.value().is_array()) {
-      controllerIssuers[it.key()] = it.value().get<std::vector<uint8_t>>();
+  for (const auto &kv : data.map) {
+    std::vector<uint8_t> issuer = kv.second.bytes();
+    if (!issuer.empty()) {
+      controllerIssuers[kv.first] = issuer;
     }
   }
   LOG(D, "Loaded %d controller-issuer mappings", (int) controllerIssuers.size());
 }
 
 void LockEntity::save_controller_map() {
-  nlohmann::json data = nlohmann::json::object();
+  msgpack::Writer w;  // same layout nlohmann::json wrote: map of controller id -> byte array
+  w.map(controllerIssuers.size());
   for (const auto &[ctrl_id, issuer] : controllerIssuers) {
-    data[ctrl_id] = issuer;
+    w.str(ctrl_id);
+    w.bytes(issuer);
   }
-  std::vector<uint8_t> buf = nlohmann::json::to_msgpack(data);
-  nvs_set_blob(savedHKdata, NVS_KEY_CONTROLLERS, buf.data(), buf.size());
+  nvs_set_blob(savedHKdata, NVS_KEY_CONTROLLERS, w.buf.data(), w.buf.size());
   nvs_commit(savedHKdata);
 }
 
@@ -126,8 +128,9 @@ void LockEntity::update_ecp() {
   }
   std::vector<uint8_t> frame(ECP_HEADER, ECP_HEADER + sizeof(ECP_HEADER));
   frame.resize(18, 0x00);
-  if (readerData.reader_gid.size() == 8) {
-    std::copy(readerData.reader_gid.begin(), readerData.reader_gid.end(), frame.begin() + 8);
+  const auto &gid = hkStore.reader_identity().group_identifier;
+  if (gid.size() == 8) {
+    std::copy(gid.begin(), gid.end(), frame.begin() + 8);
   }
   crc16a(frame.data(), 16, frame.data() + 16);
   nfc_ctx->set_ecp_frame(frame);
@@ -135,18 +138,15 @@ void LockEntity::update_ecp() {
 int LockEntity::nfcAccess_write(hap_write_data_t write_data[], int count,
                                 void *serv_priv, void *write_priv) {
   LockEntity *parent = (LockEntity *)serv_priv;
-  LOG(I, "READER PUBLIC KEY: %s",
-      hk_compat::bufToHexString(parent->readerData.reader_pk.data(),
-                               parent->readerData.reader_pk.size(), true)
-          .c_str());
-  LOG(I, "READER GROUP IDENTIFIER: %s",
-      hk_compat::bufToHexString(parent->readerData.reader_gid.data(),
-                               parent->readerData.reader_gid.size(), true)
-          .c_str());
-  LOG(I, "READER UNIQUE IDENTIFIER: %s",
-      hk_compat::bufToHexString(parent->readerData.reader_id.data(),
-                               parent->readerData.reader_id.size(), true)
-          .c_str());
+  {
+    std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
+    const auto &id = hkStore.reader_identity();
+    LOG(I, "READER PUBLIC KEY: %s", hk_compat::bufToHexString(id.public_key.data(), id.public_key.size()).c_str());
+    LOG(I, "READER GROUP IDENTIFIER: %s",
+        hk_compat::bufToHexString(id.group_identifier.data(), id.group_identifier.size()).c_str());
+    LOG(I, "READER UNIQUE IDENTIFIER: %s",
+        hk_compat::bufToHexString(id.sub_identifier.data(), id.sub_identifier.size()).c_str());
+  }
   int i, ret = HAP_SUCCESS;
   hap_write_data_t *write;
   for (i = 0; i < count; i++) {
@@ -160,8 +160,7 @@ int LockEntity::nfcAccess_write(hap_write_data_t write_data[], int count,
       // The provisioning data can contain the reader's private key, so only its size is logged
       ESP_LOGD(TAG, "NFC Access Control Point write: %d bytes", (int) tlv_rx_data.size());
       std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
-      HK_HomeKit ctx(parent->readerData, parent->savedHKdata, "READERDATA",
-                     tlv_rx_data);
+      HK_HomeKit ctx(hkStore, []() { hkStore.erase_reader_key(); }, tlv_rx_data);
       auto result = ctx.processResult();
       if (result.size() > sizeof(parent->tlv8_data)) {
         LOG(E, "HomeKey response too large (%d bytes)", (int) result.size());
@@ -171,11 +170,6 @@ int LockEntity::nfcAccess_write(hap_write_data_t write_data[], int count,
       memcpy(parent->tlv8_data, result.data(), result.size());
       // the reader group identifier may have changed; the ECP frame must follow it
       update_ecp();
-      // if (strlen((const char*)readerData.reader_group_id) > 0) {
-      //   memcpy(ecpData + 8, readerData.reader_group_id,
-      //   sizeof(readerData.reader_group_id)); with_crc16(ecpData, 16, ecpData
-      //   + 16);
-      // }
       hap_val_t new_val;
       new_val.t.buf = parent->tlv8_data;
       new_val.t.buflen = result.size();
@@ -199,20 +193,9 @@ void LockEntity::hap_event_handler(hap_event_t event, void *data) {
     }
     std::vector<uint8_t> id = hk_compat::getHashIdentifier(ctrl->info.ltpk, 32, true);
     LOG(D, "Controller paired - issuer id: %s", hk_compat::bufToHexString(id.data(), 8).c_str());
-    bool found = false;
-    for (auto &issuer : readerData.issuers) {
-      if (!memcmp(issuer.issuer_id.data(), id.data(), 8)) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
+    if (hkStore.add_issuer(id, ctrl->info.ltpk, 32)) {
       LOG(I, "Adding HomeKey issuer %s", hk_compat::bufToHexString(id.data(), 8).c_str());
-      hkIssuer_t issuer;
-      issuer.issuer_id = id;
-      issuer.issuer_pk.insert(issuer.issuer_pk.begin(), ctrl->info.ltpk, ctrl->info.ltpk + 32);
-      readerData.issuers.emplace_back(issuer);
-      save_reader_data();
+      hkStore.save();
     }
     controllerIssuers[std::string(ctrl_id)] = id;
     save_controller_map();
@@ -220,8 +203,7 @@ void LockEntity::hap_event_handler(hap_event_t event, void *data) {
     if (hap_get_paired_controller_count() == 0) {
       // removed from Apple Home: forget all HomeKey data
       LOG(I, "Last controller removed; erasing HomeKey reader data");
-      readerData = {};
-      nvs_erase_key(savedHKdata, NVS_KEY_READER_DATA);
+      hkStore.erase_all();
       nvs_erase_key(savedHKdata, NVS_KEY_CONTROLLERS);
       nvs_commit(savedHKdata);
       controllerIssuers.clear();
@@ -243,16 +225,9 @@ void LockEntity::hap_event_handler(hap_event_t event, void *data) {
         return;  // still used by another controller entry
       }
     }
-    auto before = readerData.issuers.size();
-    readerData.issuers.erase(std::remove_if(readerData.issuers.begin(), readerData.issuers.end(),
-                                            [&issuer_id](const hkIssuer_t &issuer) {
-                                              return issuer.issuer_id.size() >= 8 &&
-                                                     !memcmp(issuer.issuer_id.data(), issuer_id.data(), 8);
-                                            }),
-                             readerData.issuers.end());
-    if (readerData.issuers.size() != before) {
+    if (hkStore.remove_issuer(issuer_id)) {
       LOG(I, "Removed HomeKey issuer %s", hk_compat::bufToHexString(issuer_id.data(), 8).c_str());
-      save_reader_data();
+      hkStore.save();
     }
   }
 }
@@ -332,18 +307,29 @@ int LockEntity::lock_write(hap_write_data_t write_data[], int count,
 }
 
 #ifdef USE_HOMEKEY
-void LockEntity::prepare_auth_ctx() {
+bool LockEntity::reader_provisioned() {
+  const auto &id = hkStore.reader_identity();
+  return id.group_identifier.size() == 8 && !id.sub_identifier.empty() && !id.private_key.empty();
+}
+
+void LockEntity::prepare_session() {
   std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
   preparedStale = false;
-  preparedCtx.reset();
-  preparedCtx.reset(new HKAuthenticationContext(hkExchange, readerData, savedHKdata));
+  preparedSession.reset();
+  // the constructor makes the reader's ephemeral key and copies the reader identifier
+  preparedSession.reset(new ddk::Session(std::make_shared<ddk::NfcChannel>(hkExchange), hkStore));
 }
 #endif
 
 void LockEntity::loop() {
 #ifdef USE_HOMEKEY
-  if (nfc_ctx != nullptr && (!preparedCtx || preparedStale)) {
-    prepare_auth_ctx();
+  if (nfc_ctx != nullptr && (!preparedSession || preparedStale)) {
+    std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
+    if (reader_provisioned()) {
+      prepare_session();
+    } else if (preparedSession) {
+      preparedSession.reset();
+    }
   }
 #endif
   int target = pendingTarget.exchange(-1);
@@ -351,6 +337,21 @@ void LockEntity::loop() {
     requestedTarget = target;
     requestedAt = millis();
     target == 1 ? ptrToLock->lock() : ptrToLock->unlock();
+  }
+  // A Locking/Unlocking that never ends (started elsewhere, e.g. a Home Assistant automation, and
+  // the lock gave up without reporting a new state): show the last confirmed state in Apple Home.
+  const bool in_transition = ptrToLock->state == lock::LockState::LOCK_STATE_LOCKING ||
+                             ptrToLock->state == lock::LockState::LOCK_STATE_UNLOCKING;
+  if (!in_transition) {
+    transitionSince = 0;
+  } else if (transitionSince == 0) {
+    transitionSince = millis() | 1;  // never 0 while in transition
+    transitionReverted = false;
+  } else if (!transitionReverted && requestedTarget == -1 && millis() - transitionSince > LOCK_CONFIRM_TIMEOUT_MS) {
+    ESP_LOGW(TAG, "Lock stayed %s for %u s; showing the last confirmed state in Apple Home",
+             LOG_STR_ARG(lock_state_to_string(ptrToLock->state)), (unsigned) (LOCK_CONFIRM_TIMEOUT_MS / 1000));
+    transitionReverted = true;
+    revert_target_to_current();
   }
   if (requestedTarget == -1) {
     return;
@@ -380,38 +381,14 @@ LockEntity::LockEntity(lock::Lock *lockPtr)
 #ifdef USE_HOMEKEY
   auto t = nvs_open("HK_DATA", NVS_READWRITE, &savedHKdata);
   LOG(D, "NVS_OPEN: %s", esp_err_to_name(t));
-  size_t len = 0;
-  if (!nvs_get_blob(savedHKdata, "READERDATA", NULL, &len)) {
-    std::vector<uint8_t> savedBuf(len);
-    nvs_get_blob(savedHKdata, "READERDATA", savedBuf.data(), &len);
-    LOG(D, "NVS DATA LENGTH: %d", len);
-    ESP_LOG_BUFFER_HEX_LEVEL(TAG, savedBuf.data(), savedBuf.size(),
-                             ESP_LOG_VERBOSE);
-    // try {
-    nlohmann::json data = nlohmann::json::from_msgpack(savedBuf, true, false);
-    if (data.is_discarded()) {
-      LOG(E, "HomeKey reader data in NVS is invalid; starting without it");
-    } else {
-      data.get_to<readerData_t>(readerData);
-    }
-    // }
-    // catch (const std::exception& e) {
-    //   std::cerr << e.what() << '\n';
-    // }
+  {
+    std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
+    hkStore.begin(savedHKdata);
+    const auto &id = hkStore.reader_identity();
+    LOG(D, "READER GROUP IDENTIFIER: %s",
+        hk_compat::bufToHexString(id.group_identifier.data(), id.group_identifier.size()).c_str());
+    LOG(D, "ISSUERS COUNT: %d", (int) hkStore.issuer_list().size());
   }
-  LOG(D, "READER PUBLIC KEY: %s",
-      hk_compat::bufToHexString(readerData.reader_pk.data(),
-                               readerData.reader_pk.size(), true)
-          .c_str());
-  LOG(D, "READER GROUP IDENTIFIER: %s",
-      hk_compat::bufToHexString(readerData.reader_gid.data(),
-                               readerData.reader_gid.size(), true)
-          .c_str());
-  LOG(D, "READER UNIQUE IDENTIFIER: %s",
-      hk_compat::bufToHexString(readerData.reader_id.data(),
-                               readerData.reader_id.size(), true)
-          .c_str());
-  LOG(D, "ISSUERS COUNT: %d", readerData.issuers.size());
   load_controller_map();
 #endif
 }
@@ -459,13 +436,13 @@ void LockEntity::set_hk_hw_finish(HKFinish color) {
 }
 size_t LockEntity::hk_issuer_count() {
   std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
-  return readerData.issuers.size();
+  return hkStore.issuer_list().size();
 }
 
 size_t LockEntity::hk_endpoint_count() {
   std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
   size_t count = 0;
-  for (const auto &issuer : readerData.issuers) {
+  for (const auto &issuer : hkStore.issuer_list()) {
     count += issuer.endpoints.size();
   }
   return count;
@@ -473,21 +450,22 @@ size_t LockEntity::hk_endpoint_count() {
 
 std::string LockEntity::hk_reader_gid() {
   std::lock_guard<std::recursive_mutex> guard(readerDataMutex);
-  if (readerData.reader_gid.empty()) {
+  const auto &gid = hkStore.reader_identity().group_identifier;
+  if (gid.empty()) {
     return "not provisioned";
   }
-  return hex_representation(readerData.reader_gid);
+  return hex_representation(gid);
 }
 
 int LockEntity::hk_paired_controllers() { return hap_get_paired_controller_count(); }
 
 const char *LockEntity::hk_last_flow() {
   switch (lastFlow) {
-    case kFlowFAST:
+    case ddk::kFlowFAST:
       return "fast";
-    case kFlowSTANDARD:
+    case ddk::kFlowSTANDARD:
       return "standard";
-    case kFlowATTESTATION:
+    case ddk::kFlowATTESTATION:
       return "attestation";
     default:
       return "failed";
@@ -510,7 +488,7 @@ void LockEntity::run_homekey() {
   if (versions[versions.size() - 2] != 0x90 || versions[versions.size() - 1] != 0x00) {
     ESP_LOGW(TAG, "HomeKey applet not available on target (SW %02X%02X)", versions[versions.size() - 2],
              versions[versions.size() - 1]);
-    lastFlow = kFlowFailed;
+    lastFlow = ddk::kFlowFailed;
     lastDurationMs = 0;
     failCount++;
     for (auto &&t : triggers_onhk_fail_) {
@@ -520,26 +498,68 @@ void LockEntity::run_homekey() {
   }
   const uint32_t start = millis();
   std::unique_lock<std::recursive_mutex> guard(readerDataMutex);
+  if (!reader_provisioned()) {
+    guard.unlock();
+    ESP_LOGW(TAG, "HomeKey tap, but the reader is not provisioned by Apple Home yet");
+    lastFlow = ddk::kFlowFailed;
+    lastDurationMs = 0;
+    failCount++;
+    for (auto &&t : triggers_onhk_fail_) {
+      t->process();
+    }
+    return;
+  }
   uint32_t init_ms = 0;  // ephemeral key made during the tap (0 if it was prepared in advance)
-  if (!preparedCtx || preparedStale) {
-    prepare_auth_ctx();
+  if (!preparedSession || preparedStale) {
+    prepare_session();
     init_ms = millis() - start;
   }
-  std::unique_ptr<HKAuthenticationContext> authCtx = std::move(preparedCtx);  // one tap only
+  std::unique_ptr<ddk::Session> session = std::move(preparedSession);  // one tap only
+  // DigitalDoorKey does not report which flow was used; tell from what changed: a new endpoint
+  // means attestation, a new persistent key means standard, neither means fast
+  std::map<std::vector<uint8_t>, std::vector<uint8_t>> persistent_before;
+  for (const auto &issuer : hkStore.issuer_list()) {
+    for (const auto &e : issuer.endpoints) {
+      persistent_before[e.id] = e.persistent_key;
+    }
+  }
   nfcMs = 0;
-  auto authResult = authCtx->authenticate(KeyFlow(kFlowFAST));
-  authCtx.reset();
+  auto profile = ddk::homekey::make_profile();
+  ddk::AuthOutcome outcome;
+  if (profile->validate_select(*session, ddk::span<const uint8_t>(versions.data(), versions.size())) ==
+      ddk::FailureReason::None) {
+    auto state = ddk::FlowState::Selected;
+    for (int steps = 0; steps < 8 && state != ddk::FlowState::Done && state != ddk::FlowState::Failed; steps++) {
+      state = profile->step(*session, state);
+    }
+    outcome = profile->finalize(*session);
+  }
+  session.reset();
+  const bool ok = outcome && outcome.issuer != nullptr && outcome.endpoint != nullptr;
+  std::vector<uint8_t> issuer_id, endpoint_id;
+  if (ok) {
+    issuer_id = outcome.issuer->id;
+    endpoint_id = outcome.endpoint->id;
+    auto it = persistent_before.find(endpoint_id);
+    if (it == persistent_before.end()) {
+      lastFlow = ddk::kFlowATTESTATION;
+    } else if (it->second != outcome.endpoint->persistent_key) {
+      lastFlow = ddk::kFlowSTANDARD;
+    } else {
+      lastFlow = ddk::kFlowFAST;
+    }
+  } else {
+    lastFlow = ddk::kFlowFailed;
+  }
   guard.unlock();
   lastDurationMs = millis() - start;
-  const bool ok = std::get<0>(authResult).size() > 0 && std::get<2>(authResult) != kFlowFailed;
-  lastFlow = ok ? (int) std::get<2>(authResult) : (int) kFlowFailed;
   ok ? successCount++ : failCount++;
   if (ok) {
     ESP_LOGI(TAG, "HomeKey authenticated (flow %s, %u ms: ephemeral key %u, NFC %u, other %u)", hk_last_flow(),
              (unsigned) lastDurationMs, (unsigned) init_ms, (unsigned) nfcMs,
              (unsigned) (lastDurationMs - init_ms - nfcMs));
     for (auto &&t : triggers_onhk_) {
-      t->process(hex_representation(std::get<0>(authResult)), hex_representation(std::get<1>(authResult)));
+      t->process(hex_representation(issuer_id), hex_representation(endpoint_id));
     }
   } else {
     ESP_LOGW(TAG, "HomeKey authentication failed");

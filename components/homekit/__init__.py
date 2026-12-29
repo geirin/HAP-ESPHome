@@ -4,7 +4,7 @@ import esphome.config_validation as cv
 from esphome.components import mdns, wifi, light, lock, sensor, switch, climate, homekey_reader, fan, esp32
 from esphome.const import PLATFORM_ESP32, CONF_ID, CONF_TRIGGER_ID
 from esphome.core import ID, Lambda
-from esphome.components.esp32 import add_idf_component
+from esphome.components.esp32 import add_idf_component, add_idf_sdkconfig_option
 from .. import homekit_base
 
 AUTO_LOAD = ["homekit_base", "homekey_reader"]
@@ -107,14 +107,19 @@ async def to_code(config):
                 cg.add(var.set_hk_hw_finish(l["hk_hw_finish"]))
                 cg.add_define("USE_HOMEKEY")
                 if hasattr(esp32, "require_mbedtls_tls_extras"):  # ESPHome 2026.10+ trims mbedTLS
-                    # HK-HomeKit-Lib signs with deterministic ECDSA on P-256
+                    # HomeKey signs with deterministic ECDSA on P-256
                     esp32.require_mbedtls_ecp()
                     esp32.require_mbedtls_tls_extras(["CONFIG_MBEDTLS_ECDSA_DETERMINISTIC"])
+                # HomeKey library (formerly HK-HomeKit-Lib); build only its HomeKey stack, not Aliro
                 add_idf_component(
-                    name="HK-HomeKit-Lib",
-                    repo="https://github.com/rednblkx/HK-HomeKit-Lib.git",
-                    ref="c6a5b958bf4312c53df2c9e6aebe846336998861"
+                    name="DigitalDoorKey",
+                    repo="https://github.com/rednblkx/DigitalDoorKey.git",
+                    ref="80e4a1e14eab3646b62ab3bdad6d2ed01d399375"
                 )
+                add_idf_sdkconfig_option("CONFIG_DDK_PROTOCOL_HOMEKEY", True)
+                # DigitalDoorKey compiles its logging at DEBUG; without runtime level control every
+                # line reaches the log. With it, ESP-IDF's default level (framework log_level) applies.
+                add_idf_sdkconfig_option("CONFIG_LOG_DYNAMIC_LEVEL_CONTROL", True)
                 for conf in l.get("on_hk_success", []):
                     trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID])
                     cg.add(lock_entity.register_onhk_trigger(trigger))

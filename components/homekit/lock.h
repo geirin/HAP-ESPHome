@@ -11,7 +11,10 @@
 #include <nvs.h>
 #include "const.h"
 #include <HK_HomeKit.h>
-#include <hkAuthContext.h>
+#include <ddk/session/Flow.h>
+#include <ddk/session/Session.h>
+#include <ddk/transport/NfcChannel.h>
+#include "hk_store.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -37,22 +40,23 @@ namespace esphome
       };
       #ifdef USE_HOMEKEY
       static nvs_handle savedHKdata;
-      static readerData_t readerData;
+      static HKCredentialStore hkStore;  // reader key, issuers and endpoints (DigitalDoorKey)
       uint8_t tlv8_data[128];
       static homekey_reader::HomeKeyReader* nfc_ctx;
       // HomeKit controller id -> HomeKey issuer id, so an issuer can be removed with its controller
       static std::map<std::string, std::vector<uint8_t>> controllerIssuers;
-      // readerData is written from the HomeKit task and read in the main loop
+      // hkStore is written from the HomeKit task and read in the main loop
       static std::recursive_mutex readerDataMutex;
       static int lastFlow;
       static uint32_t lastDurationMs;
-      // The reader's ephemeral key takes ~130 ms on an ESP32-C3 (no ECC hardware). An authentication
-      // context (and with it the key) is made in advance while idle, used for one tap only.
-      static std::function<bool(std::vector<uint8_t> &, std::vector<uint8_t> &, bool)> hkExchange;
-      static std::unique_ptr<HKAuthenticationContext> preparedCtx;
-      static std::atomic<bool> preparedStale;  // reader data changed since the context was made
+      // The reader's ephemeral key takes ~130 ms on an ESP32-C3 (no ECC hardware). A session (and
+      // with it the key) is made in advance while idle, used for one tap only.
+      static ddk::NfcChannel::Callback hkExchange;
+      static std::unique_ptr<ddk::Session> preparedSession;
+      static std::atomic<bool> preparedStale;  // reader identity changed since the session was made
       static uint32_t nfcMs;
-      static void prepare_auth_ctx();
+      static bool reader_provisioned();
+      static void prepare_session();
       static uint32_t successCount;
       static uint32_t failCount;
       std::vector<uint8_t> nfcSupportedConfBuffer{ 0x01, 0x01, 0x10, 0x02, 0x01, 0x10 };
@@ -67,7 +71,6 @@ namespace esphome
       static int nfcAccess_write(hap_write_data_t write_data[], int count, void* serv_priv, void* write_priv);
       static void hap_event_handler(hap_event_t event, void* data);
       static void update_ecp();
-      static void save_reader_data();
       static void load_controller_map();
       static void save_controller_map();
       void run_homekey();
@@ -88,6 +91,8 @@ namespace esphome
       static constexpr uint32_t LOCK_CONFIRM_TIMEOUT_MS = 20000;
       int requestedTarget{-1};   // last request passed to the lock, until confirmed or timed out
       uint32_t requestedAt{0};
+      uint32_t transitionSince{0};     // when the lock entered Locking/Unlocking (0: not in transition)
+      bool transitionReverted{false};
       void revert_target_to_current();
       public:
       #ifdef USE_HOMEKEY

@@ -19,12 +19,15 @@ esp32:
   flash_size: 4MB
   framework:
     type: esp-idf
-    # HK-HomeKit-Lib and the HomeKit SDK still use the mbedTLS 3 API; ESP-IDF 6 ships mbedTLS 4
+    # The HomeKit SDK still uses the mbedTLS 3 API; ESP-IDF 6 ships mbedTLS 4
     version: 5.5.6
     sdkconfig_options:
       CONFIG_COMPILER_OPTIMIZATION_SIZE: y
       CONFIG_LWIP_MAX_SOCKETS: "16"
       CONFIG_MBEDTLS_HKDF_C: y
+    advanced:
+      # The XIAO ESP32-C3's flash runs on the generic driver (boot log); drop the other vendor drivers to save IRAM
+      flash_chip: generic
 
 external_components:
   - source:
