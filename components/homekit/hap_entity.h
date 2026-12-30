@@ -10,16 +10,18 @@ namespace esphome
 {
   namespace homekit
   {
-    /// Key for the HomeKit accessory id (aid). It is the legacy ESPHome object_id hash
-    /// (EntityBase::get_object_id_hash(), deprecated in 2026.12), computed the same way, so
-    /// accessories keep their aid and existing pairings in Apple Home stay valid.
+    /// Key for the HomeKit accessory id (aid). Replaces EntityBase::get_object_id_hash(), which is
+    /// deprecated in ESPHome 2026.12, using only current ESPHome APIs. It computes the same value as
+    /// the old function did: do not change it, or every accessory gets a new aid and Apple Home
+    /// sees it as a new accessory (pairing, rooms, automations and HomeKey must be set up again).
     inline uint32_t hap_entity_hash(const EntityBase *entity) {
       char buf[ENTITY_NAME_BUF_SIZE];
       size_t len = entity->write_name_to(buf, sizeof(buf));
       return fnv1_hash_object_id(buf, len, entity->has_own_name());
     }
 
-    /// The entity name as a std::string (EntityBase::get_name() is deprecated in 2026.11)
+    /// The entity name as a std::string. Replaces EntityBase::get_name(), which is deprecated in
+    /// ESPHome 2026.11.
     inline std::string hap_entity_name(const EntityBase *entity) {
       char buf[ENTITY_NAME_BUF_SIZE];
       size_t len = entity->write_name_to(buf, sizeof(buf));
