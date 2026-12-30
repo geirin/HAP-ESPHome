@@ -41,6 +41,14 @@ sensor:
     update_interval: 30s
     lambda: return homekit::LockEntity::hk_paired_controllers();
   - platform: template
+    name: NFC reader recoveries
+    icon: mdi:restart-alert
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 30s
+    lambda: return id(nfc_reader)->recovery_count();
+  - platform: template
     name: HomeKey taps accepted
     icon: mdi:check-circle-outline
     entity_category: diagnostic
@@ -64,6 +72,18 @@ text_sensor:
     entity_category: diagnostic
     update_interval: 60s
     lambda: return {homekit::LockEntity::hk_reader_gid()};
+  - platform: template
+    name: NFC reader last recovery
+    icon: mdi:restart-alert
+    entity_category: diagnostic
+    update_interval: 30s
+    lambda: |-
+      const uint32_t n = id(nfc_reader)->recovery_count();
+      if (n == 0)
+        return std::string("none since start-up");
+      char buf[96];
+      snprintf(buf, sizeof(buf), "%s (#%u)", id(nfc_reader)->last_recovery_reason(), (unsigned) n);
+      return std::string(buf);
   - platform: template
     id: last_tap
     name: Last HomeKey tap

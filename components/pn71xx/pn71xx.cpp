@@ -297,6 +297,7 @@ uint8_t PN71xx::refresh_core_config_() {
 
   if (this->nci_state_ == NCIState::RFST_DISCOVERY) {
     if (this->stop_discovery_() != nfc::STATUS_OK) {
+      this->note_recovery_("could not stop polling to change the configuration");
       this->nci_fsm_set_state_(NCIState::NFCC_RESET);
       return nfc::STATUS_FAILED;
     }
@@ -706,6 +707,7 @@ void PN71xx::nci_fsm_transition_() {
       if ((this->nci_state_ == NCIState::EP_SELECTING || this->nci_state_ == NCIState::EP_DEACTIVATING) &&
           !this->irq_pin_->digital_read() && millis() - this->last_nci_state_change_ > NFCC_STATE_TIMEOUT) {
         ESP_LOGW(TAG, "Timed out waiting for notification in state %u; resetting NFCC", (uint8_t) this->nci_state_);
+        this->note_recovery_("expected notification from the NFCC did not come");
         this->nci_fsm_set_state_(NCIState::NFCC_RESET);
         return;
       }
@@ -751,6 +753,7 @@ bool PN71xx::nci_fsm_set_error_state_(NCIState new_state) {
                (unsigned) (NFCC_RECOVERY_INTERVAL / 1000));
       this->nfcc_healthy_ = false;
       this->status_set_error();
+      this->note_recovery_("initialisation failed; retrying every minute");
       this->nci_fsm_set_state_(NCIState::FAILED);
     } else {
       ESP_LOGW(TAG, "Too many errors transitioning to state %u; resetting NFCC", (uint8_t) this->nci_state_error_);
@@ -827,6 +830,7 @@ void PN71xx::dispatch_message_(nfc::NciMessage &rx) {
           case nfc::NCI_CORE_RESET_OID:
             // unsolicited: the NFCC restarted on its own (e.g. a supply dip) and must be configured again
             ESP_LOGW(TAG, "NFCC reset itself; reinitialising");
+            this->note_recovery_("NFCC reset itself");
             this->nfcc_healthy_ = false;
             this->nci_fsm_set_state_(NCIState::NFCC_RESET);
             break;
@@ -1503,6 +1507,7 @@ void PN71xx::health_check_() {
   }
   if (++this->health_check_failures_ >= NFCC_HEALTH_CHECK_MAX_FAILS) {
     ESP_LOGW(TAG, "NFCC not responding; reinitialising");
+    this->note_recovery_("NFCC did not answer health checks");
     this->health_check_failures_ = 0;
     this->nfcc_healthy_ = false;
     this->nci_fsm_set_state_(NCIState::NFCC_RESET);

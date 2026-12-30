@@ -232,6 +232,8 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   void set_ecp_frame(const std::vector<uint8_t> &frame) override;
   bool exchange_apdu(const std::vector<uint8_t> &command, std::vector<uint8_t> &response) override;
   bool reader_healthy() const override { return this->nfcc_healthy_; }
+  uint32_t recovery_count() const override { return this->recovery_count_; }
+  const char *last_recovery_reason() const override { return this->last_recovery_reason_; }
 
  protected:
   uint8_t reset_core_(bool reset_config, bool power);
@@ -362,6 +364,12 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
 
   uint32_t last_nci_state_change_{0};
   uint32_t tag_ttl_{250};
+  uint32_t recovery_count_{0};
+  const char *last_recovery_reason_{""};
+  void note_recovery_(const char *reason) {
+    this->recovery_count_++;
+    this->last_recovery_reason_ = reason;
+  }
   uint32_t iso_dep_removal_start_{0};
   uint32_t iso_dep_last_present_{0};  // last time the presence check confirmed the target
   uint32_t iso_dep_present_count_{0};  // presence confirmations since the transaction (for the log)

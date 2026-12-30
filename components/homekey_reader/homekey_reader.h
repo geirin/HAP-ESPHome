@@ -31,6 +31,12 @@ class HomeKeyReader {
   /// False while the reader is not working (not found, not responding, being reinitialised).
   virtual bool reader_healthy() const { return true; }
 
+  /// How often the reader had to recover (reinitialise the NFC controller) since start-up.
+  virtual uint32_t recovery_count() const { return 0; }
+
+  /// Why the last recovery happened (empty if none).
+  virtual const char *last_recovery_reason() const { return ""; }
+
   /// Registers the function that runs a transaction with a newly activated ISO-DEP target.
   void set_target_handler(TargetHandler handler) { this->target_handler_ = std::move(handler); }
 
