@@ -53,6 +53,8 @@ static constexpr uint32_t NFCC_RECOVERY_INTERVAL = 60000;
 static constexpr uint32_t NFCC_HEALTH_CHECK_INTERVAL = 30000;
 // Consecutive failed health checks before the NFCC is reinitialised
 static constexpr uint8_t NFCC_HEALTH_CHECK_MAX_FAILS = 2;
+// after an unanswered health check, check again this soon (the NFCC may be deaf until then)
+static constexpr uint32_t NFCC_HEALTH_CHECK_RETRY = 1000;
 
 static constexpr uint8_t NFCC_MAX_COMM_FAILS = 3;
 static constexpr uint8_t NFCC_MAX_ERROR_COUNT = 10;

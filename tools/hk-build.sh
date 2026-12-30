@@ -90,7 +90,9 @@ esphome_remote() {  # run esphome on the build host in the examples dir: esphome
 SSH_EXTRA=()
 
 via_mac() {  # forward the device's OTA and API ports from the build host through this Mac
-  SSH_EXTRA=(-o ExitOnForwardFailure=yes
+  # keepalives: a connection that stalls is noticed within a minute and closed, instead of
+  # the device buffering log output for a client that no longer reads it
+  SSH_EXTRA=(-o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4
              -R "$OTA_PORT:$device:$OTA_PORT"
              -R "$API_PORT:$device:$API_PORT")
 }

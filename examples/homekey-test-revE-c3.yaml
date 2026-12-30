@@ -68,7 +68,7 @@ pn7160_spi:
   cs_pin: GPIO7
   irq_pin: GPIO3
   ven_pin: GPIO10
-  data_rate: 4MHz
+  data_rate: 1MHz   # at 4MHz the NFCC sometimes stopped answering until reset; testing 1MHz
   # DWL is pulled low by R1 on the board, so dwl_req_pin is not needed
 
 # --- Local test lock (not connected to the real door lock) --------------------------------

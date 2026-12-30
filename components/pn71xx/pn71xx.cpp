@@ -1506,7 +1506,12 @@ void PN71xx::health_check_() {
     this->health_check_failures_ = 0;
     this->nfcc_healthy_ = false;
     this->nci_fsm_set_state_(NCIState::NFCC_RESET);
+    return;
   }
+  // Seen in practice: a command the NFCC took only in part, so it waits for the rest and answers
+  // nothing until the next command completes the frame. Check again soon instead of in 30 s.
+  ESP_LOGW(TAG, "NFCC did not answer the health check; checking again in %u ms", (unsigned) NFCC_HEALTH_CHECK_RETRY);
+  this->last_health_check_ = millis() - NFCC_HEALTH_CHECK_INTERVAL + NFCC_HEALTH_CHECK_RETRY;
 }
 
 uint8_t PN71xx::wait_for_irq_(uint16_t timeout, bool pin_state) {
