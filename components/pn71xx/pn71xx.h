@@ -234,6 +234,7 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   bool reader_healthy() const override { return this->nfcc_healthy_; }
   uint32_t recovery_count() const override { return this->recovery_count_; }
   const char *last_recovery_reason() const override { return this->last_recovery_reason_; }
+  uint32_t resync_count() const override { return this->resync_count_; }
 
  protected:
   uint8_t reset_core_(bool reset_config, bool power);
@@ -293,6 +294,11 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   void dispatch_message_(nfc::NciMessage &rx);
   /// Checks that the NFCC still answers a command; reinitialises it after repeated failures
   void health_check_();
+  /// Bus classes call this after every transfer. tdd_status is what an SPI NFCC answered to the write direction
+  /// byte (0xFF: ready); irq_before is the IRQ level just before the transfer started.
+  void trace_bus_(bool write, bool irq_before, uint8_t tdd_status, std::span<const uint8_t> data);
+  /// Logs the last few transfers, to show what the NFCC was sent before it stopped answering
+  void dump_bus_trace_(const char *why);
   void process_rf_intf_activated_oid_(nfc::NciMessage &rx);
   void process_rf_discover_oid_(nfc::NciMessage &rx);
   void process_rf_deactivate_oid_(nfc::NciMessage &rx);
@@ -370,6 +376,20 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
     this->recovery_count_++;
     this->last_recovery_reason_ = reason;
   }
+  uint32_t resync_count_{0};
+
+  struct BusTraceEntry {
+    uint32_t time_us;
+    std::array<uint8_t, 8> bytes;  // first bytes of the message
+    uint8_t length;                // whole message length
+    uint8_t tdd_status;            // writes on SPI: the NFCC's answer to the direction byte
+    bool write;
+    bool irq_before;
+  };
+  static constexpr uint8_t BUS_TRACE_SIZE = 8;
+  std::array<BusTraceEntry, BUS_TRACE_SIZE> bus_trace_{};
+  uint8_t bus_trace_next_{0};
+  uint8_t bus_trace_count_{0};
   uint32_t iso_dep_removal_start_{0};
   uint32_t iso_dep_last_present_{0};  // last time the presence check confirmed the target
   uint32_t iso_dep_present_count_{0};  // presence confirmations since the transaction (for the log)
@@ -395,6 +415,7 @@ class PN71xx : public nfc::Nfcc, public Component, public homekey_reader::HomeKe
   bool nfcc_healthy_{false};
   bool defer_rf_notifications_{false};
   bool has_deferred_ntf_{false};
+  bool interface_error_seen_{false};  // the NFCC reported a frame it could not parse (CORE_INTERFACE_ERROR_NTF)
 };
 
 }  // namespace esphome::pn71xx

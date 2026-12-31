@@ -49,6 +49,15 @@ sensor:
     update_interval: 30s
     lambda: return id(nfc_reader)->recovery_count();
   - platform: template
+    name: NFC reader resyncs
+    icon: mdi:sync-alert
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    state_class: total_increasing
+    update_interval: 30s
+    # reader and NFC controller fell out of step and got back in step without a recovery
+    lambda: return id(nfc_reader)->resync_count();
+  - platform: template
     name: HomeKey taps accepted
     icon: mdi:check-circle-outline
     entity_category: diagnostic

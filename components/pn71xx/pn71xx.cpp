@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdio>
 #include <mutex>
 #include <utility>
 
@@ -827,6 +828,15 @@ void PN71xx::dispatch_message_(nfc::NciMessage &rx) {
             }
             break;
 
+          case nfc::NCI_CORE_INTERFACE_ERROR_OID: {
+            // the NFCC could not parse a frame it received, outside a command/response exchange
+            char buf[nfc::FORMAT_BYTES_BUFFER_SIZE];
+            ESP_LOGW(TAG, "NFCC reported a frame it could not parse: %s", nfc::format_bytes_to(buf, rx.get_message()));
+            this->interface_error_seen_ = true;
+            this->dump_bus_trace_("the bad frame report");
+            break;
+          }
+
           case nfc::NCI_CORE_RESET_OID:
             // unsolicited: the NFCC restarted on its own (e.g. a supply dip) and must be configured again
             ESP_LOGW(TAG, "NFCC reset itself; reinitialising");
@@ -1196,6 +1206,17 @@ uint8_t PN71xx::transceive_(nfc::NciMessage &tx, nfc::NciMessage &rx, const uint
         i--;  // does not count as a failed read
         continue;
       }
+      if (rx.message_type_is(nfc::NCI_PKT_MT_CTRL_NOTIFICATION) && rx.gid_is(nfc::NCI_CORE_GID) &&
+          rx.oid_is(nfc::NCI_CORE_INTERFACE_ERROR_OID)) {
+        // CORE_INTERFACE_ERROR_NTF: the NFCC received a frame it could not parse (status 0x05: syntax error).
+        // The second payload byte is the connection ID it read from the frame's first byte. Seen in practice:
+        // 0x0A, our SPI write direction byte, so the NFCC took the start of a transfer as data. The command just
+        // sent was most likely swallowed with it; the caller may send it again (see health_check_()).
+        ESP_LOGW(TAG, "NFCC reported a frame it could not parse: %s", nfc::format_bytes_to(buf, rx.get_message()));
+        this->interface_error_seen_ = true;
+        this->dump_bus_trace_("the bad frame report");
+        continue;
+      }
       ESP_LOGW(TAG, "Discarding message received while waiting for response: %s",
                nfc::format_bytes_to(buf, rx.get_message()));
     }
@@ -1499,12 +1520,26 @@ void PN71xx::health_check_() {
   // CORE_GET_CONFIG of TOTAL_DURATION: answered in every state, changes nothing
   nfc::NciMessage tx(nfc::NCI_PKT_MT_CTRL_COMMAND, nfc::NCI_CORE_GID, nfc::NCI_CORE_GET_CONFIG_OID, {0x01, 0x00});
   this->defer_rf_notifications_ = true;
-  const uint8_t status = this->transceive_(tx, rx);
+  this->interface_error_seen_ = false;
+  uint8_t status = this->transceive_(tx, rx);
+  if (status != nfc::STATUS_OK && this->interface_error_seen_) {
+    // The NFCC reported the bad frame, so it is back in step with us and waiting for a new one. The command it
+    // swallowed can simply be sent again; no need to reinitialise. CORE_GET_CONFIG changes nothing, so even if
+    // the first one was taken after all, the extra response does no harm.
+    ESP_LOGW(TAG, "Sending the health check again after the bad frame report");
+    this->interface_error_seen_ = false;
+    status = this->transceive_(tx, rx);
+    if (status == nfc::STATUS_OK) {
+      this->resync_count_++;
+      ESP_LOGW(TAG, "NFCC back in step without reinitialising (resync #%u)", (unsigned) this->resync_count_);
+    }
+  }
   this->defer_rf_notifications_ = false;
   if (status == nfc::STATUS_OK) {
     this->health_check_failures_ = 0;
     return;
   }
+  this->dump_bus_trace_("the unanswered health check");
   if (++this->health_check_failures_ >= NFCC_HEALTH_CHECK_MAX_FAILS) {
     ESP_LOGW(TAG, "NFCC not responding; reinitialising");
     this->note_recovery_("NFCC did not answer health checks");
@@ -1517,6 +1552,44 @@ void PN71xx::health_check_() {
   // nothing until the next command completes the frame. Check again soon instead of in 30 s.
   ESP_LOGW(TAG, "NFCC did not answer the health check; checking again in %u ms", (unsigned) NFCC_HEALTH_CHECK_RETRY);
   this->last_health_check_ = millis() - NFCC_HEALTH_CHECK_INTERVAL + NFCC_HEALTH_CHECK_RETRY;
+}
+
+void PN71xx::trace_bus_(const bool write, const bool irq_before, const uint8_t tdd_status,
+                        std::span<const uint8_t> data) {
+  auto &entry = this->bus_trace_[this->bus_trace_next_];
+  entry.time_us = micros();
+  entry.write = write;
+  entry.irq_before = irq_before;
+  entry.tdd_status = tdd_status;
+  entry.length = static_cast<uint8_t>(std::min<size_t>(data.size(), 255));
+  const size_t n = std::min(data.size(), entry.bytes.size());
+  std::copy_n(data.begin(), n, entry.bytes.begin());
+  this->bus_trace_next_ = (this->bus_trace_next_ + 1) % BUS_TRACE_SIZE;
+  if (this->bus_trace_count_ < BUS_TRACE_SIZE) {
+    this->bus_trace_count_++;
+  }
+}
+
+void PN71xx::dump_bus_trace_(const char *why) {
+  const uint32_t now = micros();
+  ESP_LOGW(TAG, "Last %u transfers before %s (oldest first):", (unsigned) this->bus_trace_count_, why);
+  for (uint8_t i = 0; i < this->bus_trace_count_; i++) {
+    const auto &entry =
+        this->bus_trace_[(this->bus_trace_next_ + BUS_TRACE_SIZE - this->bus_trace_count_ + i) % BUS_TRACE_SIZE];
+    char hex[3 * 8 + 1] = {0};
+    const uint8_t n = std::min<uint8_t>(entry.length, entry.bytes.size());
+    for (uint8_t b = 0; b < n; b++) {
+      snprintf(hex + 3 * b, 4, "%02X ", entry.bytes[b]);
+    }
+    char tdd[32] = "";
+    if (entry.write) {
+      snprintf(tdd, sizeof(tdd), ", TDD answer %02X%s", entry.tdd_status,
+               entry.tdd_status == 0xFF ? "" : " (refused)");
+    }
+    ESP_LOGW(TAG, "  %8u us ago: %s, IRQ %s before%s, %u bytes: %s%s", (unsigned) (now - entry.time_us),
+             entry.write ? "write" : "read ", entry.irq_before ? "high" : "low", tdd, (unsigned) entry.length, hex,
+             entry.length > n ? "..." : "");
+  }
 }
 
 uint8_t PN71xx::wait_for_irq_(uint16_t timeout, bool pin_state) {

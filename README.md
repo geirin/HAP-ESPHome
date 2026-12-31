@@ -84,10 +84,11 @@ esp32:
 | `homekit_base` | HomeKit core: pairing, setup code, the bridge accessory |
 | `homekit` | The accessories (lights, locks, switches, sensors, binary sensors, fans, climate) and HomeKey |
 | `homekey_reader` | Interface between the HomeKey logic and an NFC reader; loaded automatically |
-| `pn71xx` | ESPHome's PN7160/PN7161 core with Express mode (ECP) and APDU exchange added; replaces ESPHome's own and is used by ESPHome's `pn7160_spi` / `pn7160_i2c` |
+| `pn71xx` | ESPHome's PN7160/PN7161 core with Express mode (ECP) and APDU exchange added; replaces ESPHome's own and is used by `pn7160_spi` / ESPHome's `pn7160_i2c` |
+| `pn7160_spi` | ESPHome's SPI bus class for the PN7160/PN7161; writes each frame in one transfer and keeps a trace of the last transfers for diagnosing NFCC errors |
 | `pn532`, `pn532_spi` | ESPHome's PN532 components, slightly modified for HomeKey |
 
-`pn71xx`, `pn532` and `pn532_spi` are copies of ESPHome components and are not guaranteed to follow later ESPHome changes. `pn71xx` is based on ESPHome 2026.12.2.
+`pn71xx`, `pn7160_spi`, `pn532` and `pn532_spi` are copies of ESPHome components and are not guaranteed to follow later ESPHome changes. `pn71xx` is based on ESPHome 2026.12.2.
 
 > [!TIP]
 > For configuration examples, see [examples/](examples/) (HomeKey door reader) and [tests/](tests/) (PN532, and the other entity types)

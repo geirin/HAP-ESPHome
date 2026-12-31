@@ -37,6 +37,9 @@ class HomeKeyReader {
   /// Why the last recovery happened (empty if none).
   virtual const char *last_recovery_reason() const { return ""; }
 
+  /// How often the reader and the NFC controller fell out of step and got back in step without a recovery.
+  virtual uint32_t resync_count() const { return 0; }
+
   /// Registers the function that runs a transaction with a newly activated ISO-DEP target.
   void set_target_handler(TargetHandler handler) { this->target_handler_ = std::move(handler); }
 
