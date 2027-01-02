@@ -23,7 +23,7 @@ esphome:
   # Shown as manufacturer and model on the device page in Home Assistant (instead of the board)
   project:
     name: geirin.HomeKey Reader rev F
-    version: "2026.12.29"
+    version: "2027.1.2"
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -72,7 +72,7 @@ pn7160_spi:
   cs_pin: GPIO23
   irq_pin: GPIO1
   ven_pin: GPIO18
-  data_rate: 1MHz   # at 4MHz the NFCC sometimes stopped answering until reset; testing 1MHz
+  data_rate: 1MHz   # plenty for HomeKey (a tap moves a few hundred bytes); stable since the pn7160_spi fix
   # DWL is pulled low by R1 on the board, so dwl_req_pin is not needed
 
 # --- Door lock state from Home Assistant -------------------------------------------------

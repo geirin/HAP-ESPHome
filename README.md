@@ -8,7 +8,7 @@ HomeKit support for ESPHome-based ESP32 devices
 > **This is a fork of [rednblkx/HAP-ESPHome](https://github.com/rednblkx/HAP-ESPHome) (branch `pn7161`).**
 > It adds HomeKey on the NXP **PN7161** NFC controller and a set of fixes. See [PN7161.md](PN7161.md) for details.
 >
-> - **PN7161 support** (SPI or I2C, through ESPHome's `pn7160_spi` / `pn7160_i2c`): Express mode (ECP), APDU exchange with iPhone and Apple Watch, one transaction per tap, automatic recovery of the NFC controller
+> - **PN7161 support** (SPI through our `pn7160_spi`, or I2C through ESPHome's `pn7160_i2c`): Express mode (ECP), APDU exchange with iPhone and Apple Watch, one transaction per tap, automatic recovery of the NFC controller
 > - **Safer lock handling:** Apple Home only shows a state the lock has confirmed; requests from Apple Home run in the ESPHome main loop
 > - **HomeKey fixes:** Express mode works right after pairing, removing a person from the home removes their key, the reader's private key is never logged
 > - **Diagnostics** as Home Assistant entities: keys, controllers, taps, NFC status
@@ -344,7 +344,7 @@ pn7160_spi:
   cs_pin: GPIO7
   irq_pin: GPIO3
   ven_pin: GPIO10
-  data_rate: 4MHz
+  data_rate: 1MHz   # plenty: a tap moves a few hundred bytes
 
 homekit:
   lock:
