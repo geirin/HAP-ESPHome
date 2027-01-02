@@ -140,10 +140,11 @@ homekit:
         - text_sensor.template.publish:
             id: last_tap
             state: !lambda |-
-              char buf[80];
-              snprintf(buf, sizeof(buf), "Accepted, %s flow, %u ms, issuer %s",
+              char buf[96];
+              snprintf(buf, sizeof(buf), "Accepted, %s flow, %u ms, issuer %s (#%u)",
                        homekit::LockEntity::hk_last_flow(),
-                       (unsigned) homekit::LockEntity::hk_last_duration_ms(), x.substr(0, 8).c_str());
+                       (unsigned) homekit::LockEntity::hk_last_duration_ms(), x.substr(0, 8).c_str(),
+                       (unsigned) ++id(hk_tap_number));
               return std::string(buf);
         - event.trigger:
             id: homekey_tap
@@ -162,7 +163,8 @@ homekit:
             id: last_tap
             state: !lambda |-
               char buf[48];
-              snprintf(buf, sizeof(buf), "Rejected, %u ms", (unsigned) homekit::LockEntity::hk_last_duration_ms());
+              snprintf(buf, sizeof(buf), "Rejected, %u ms (#%u)", (unsigned) homekit::LockEntity::hk_last_duration_ms(),
+                       (unsigned) ++id(hk_tap_number));
               return std::string(buf);
 
 button:

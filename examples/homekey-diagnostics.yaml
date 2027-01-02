@@ -99,6 +99,14 @@ text_sensor:
     icon: mdi:nfc-variant
     update_interval: never
 
+# Running number of HomeKey taps (accepted and rejected), shown in "Last HomeKey tap". Kept in flash, so it
+# survives reboots and OTA updates; ESPHome writes it at most once a minute (flash_write_interval).
+globals:
+  - id: hk_tap_number
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
+
 binary_sensor:
   - platform: template
     name: NFC reader problem
